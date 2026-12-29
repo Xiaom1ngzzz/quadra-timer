@@ -36,6 +36,7 @@ async fn create_start_stop_and_stats() {
     assert_eq!(created.status(), StatusCode::OK);
     let board = json_body(created).await;
     let id = board["tasks"][0]["id"].as_i64().unwrap();
+    assert!(board["tasks"][0]["scheduled_on"].as_str().unwrap().len() == 10);
 
     let started = app
         .clone()

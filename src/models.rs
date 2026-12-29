@@ -1,4 +1,4 @@
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 #[derive(Debug, Clone, Serialize)]
 pub struct TaskView {
@@ -9,6 +9,7 @@ pub struct TaskView {
     pub done: bool,
     pub created_at: String,
     pub completed_at: Option<String>,
+    pub scheduled_on: Option<String>,
     pub total_seconds: i64,
     pub running: bool,
     pub running_since: Option<String>,
@@ -38,6 +39,7 @@ pub struct CreateTask {
     pub title: String,
     pub note: Option<String>,
     pub quadrant: i64,
+    pub scheduled_on: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -46,6 +48,15 @@ pub struct UpdateTask {
     pub note: Option<String>,
     pub quadrant: Option<i64>,
     pub done: Option<bool>,
+    #[serde(default, deserialize_with = "deserialize_nullable_patch")]
+    pub scheduled_on: Option<Option<String>>,
+}
+
+fn deserialize_nullable_patch<'de, D>(deserializer: D) -> Result<Option<Option<String>>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    Option::<String>::deserialize(deserializer).map(Some)
 }
 
 #[derive(Debug, Deserialize)]
@@ -114,4 +125,14 @@ pub fn validate_quadrant(quadrant: i64) -> Result<i64, String> {
     } else {
         Err("象限只能是 1 到 4".into())
     }
+}
+
+pub fn validate_scheduled_on(value: &str) -> Result<String, String> {
+    let value = value.trim();
+    if value.is_empty() {
+        return Err("日期格式应为 YYYY-MM-DD".into());
+    }
+    chrono::NaiveDate::parse_from_str(value, "%Y-%m-%d")
+        .map(|date| date.to_string())
+        .map_err(|_| "日期格式应为 YYYY-MM-DD".into())
 }

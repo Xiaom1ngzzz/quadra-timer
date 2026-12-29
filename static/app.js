@@ -6,18 +6,28 @@ const QUADRANTS = [
 ];
 
 const SAMPLE_TASKS = [
-  { title: "回复客户的紧急邮件", quadrant: 1 },
-  { title: "整理下周的学习计划", quadrant: 2 },
-  { title: "处理报销流程", quadrant: 3 },
-  { title: "清理桌面和下载文件夹", quadrant: 4 },
+  { title: "回复客户的紧急邮件", quadrant: 1, dayOffset: 0 },
+  { title: "整理下周的学习计划", quadrant: 2, dayOffset: 1 },
+  { title: "处理报销流程", quadrant: 3, dayOffset: 0 },
+  { title: "清理桌面和下载文件夹", quadrant: 4, dayOffset: 3 },
+];
+
+const TIME_GROUPS = [
+  { id: "overdue", title: "已逾期" },
+  { id: "today", title: "今天" },
+  { id: "tomorrow", title: "明天" },
+  { id: "later", title: "以后" },
+  { id: "unscheduled", title: "未安排" },
+  { id: "done", title: "已完成" },
 ];
 
 const state = {
-  view: "board",
+  view: "list",
   range: "today",
   board: null,
   stats: null,
   showDone: false,
+  listQuadrant: 1,
   fetchedAt: 0,
   editingId: null,
   busy: false,
@@ -26,17 +36,22 @@ const state = {
 const els = {
   banner: document.getElementById("banner"),
   status: document.getElementById("status"),
+  listView: document.getElementById("list-view"),
   boardView: document.getElementById("board-view"),
   statsView: document.getElementById("stats-view"),
+  todoList: document.getElementById("todo-list"),
   board: document.getElementById("board"),
   stats: document.getElementById("stats"),
   todayTotal: document.getElementById("today-total"),
-  showDone: document.getElementById("show-done"),
-  seedBtn: document.getElementById("seed-btn"),
+  listAdd: document.getElementById("list-add"),
+  listTitle: document.getElementById("list-title"),
+  listDate: document.getElementById("list-date"),
+  listQuadrant: document.getElementById("list-quadrant"),
   editor: document.getElementById("editor"),
   editorForm: document.getElementById("editor-form"),
   editTitle: document.getElementById("edit-title"),
   editNote: document.getElementById("edit-note"),
+  editDate: document.getElementById("edit-date"),
   editQuadrant: document.getElementById("edit-quadrant"),
   sessionList: document.getElementById("session-list"),
   sessionEmpty: document.getElementById("session-empty"),
@@ -49,6 +64,16 @@ function tzOffset() {
 function withTz(path) {
   const join = path.includes("?") ? "&" : "?";
   return `${path}${join}tz_offset=${tzOffset()}`;
+}
+
+function localDateString(offsetDays = 0) {
+  const date = new Date();
+  date.setHours(12, 0, 0, 0);
+  date.setDate(date.getDate() + offsetDays);
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
 }
 
 function formatDuration(totalSeconds) {
@@ -151,18 +176,73 @@ async function mutate(path, options) {
   }
 }
 
+function visibleTasks() {
+  return state.board.tasks.filter((task) => state.showDone || !task.done);
+}
+
+function timeGroupId(task) {
+  if (task.done) return "done";
+  if (!task.scheduled_on) return "unscheduled";
+  const today = localDateString(0);
+  const tomorrow = localDateString(1);
+  if (task.scheduled_on < today) return "overdue";
+  if (task.scheduled_on === today) return "today";
+  if (task.scheduled_on === tomorrow) return "tomorrow";
+  return "later";
+}
+
+function sortTasks(tasks) {
+  return [...tasks].sort((a, b) => {
+    if (a.running !== b.running) return a.running ? -1 : 1;
+    const dateA = a.scheduled_on || "9999-99-99";
+    const dateB = b.scheduled_on || "9999-99-99";
+    if (dateA !== dateB) return dateA.localeCompare(dateB);
+    return b.id - a.id;
+  });
+}
+
 function render() {
   document.querySelectorAll(".tab").forEach((tab) => {
     tab.classList.toggle("is-active", tab.dataset.view === state.view);
   });
+  els.listView.hidden = state.view !== "list";
   els.boardView.hidden = state.view !== "board";
   els.statsView.hidden = state.view !== "stats";
   if (!state.board) return;
 
   els.todayTotal.textContent = `今日专注 ${formatHuman(liveTodaySeconds())}`;
-  els.seedBtn.hidden = state.board.tasks.length > 0;
+  document.querySelectorAll(".show-done").forEach((input) => {
+    input.checked = state.showDone;
+  });
+  document.querySelectorAll(".seed-btn").forEach((button) => {
+    button.hidden = state.board.tasks.length > 0;
+  });
+  if (!els.listDate.value) els.listDate.value = localDateString(0);
+  renderList();
   renderBoard();
   if (state.view === "stats") renderStats();
+}
+
+function renderList() {
+  const groups = TIME_GROUPS.map((group) => ({
+    ...group,
+    tasks: sortTasks(visibleTasks().filter((task) => timeGroupId(task) === group.id)),
+  })).filter((group) => group.tasks.length > 0);
+
+  if (!groups.length) {
+    els.todoList.innerHTML = `<p class="empty">清单还是空的。先加一件今天要做的事。</p>`;
+    return;
+  }
+
+  els.todoList.innerHTML = groups
+    .map(
+      (group) => `
+      <section class="time-group" data-group="${group.id}">
+        <h2>${group.title}<span>${group.tasks.length}</span></h2>
+        <div class="task-list">${group.tasks.map((task) => renderTask(task, true)).join("")}</div>
+      </section>`
+    )
+    .join("");
 }
 
 function renderBoard() {
@@ -172,12 +252,11 @@ function renderBoard() {
   });
 
   els.board.innerHTML = QUADRANTS.map((quadrant) => {
-    const tasks = state.board.tasks.filter((task) => {
-      if (task.quadrant !== quadrant.id) return false;
-      return state.showDone || !task.done;
-    });
+    const tasks = sortTasks(
+      visibleTasks().filter((task) => task.quadrant === quadrant.id)
+    );
     const body = tasks.length
-      ? `<div class="task-list">${tasks.map(renderTask).join("")}</div>`
+      ? `<div class="task-list">${tasks.map((task) => renderTask(task, false)).join("")}</div>`
       : `<p class="empty">这一格还是空的。把要做的事记在这里。</p>`;
     return `
       <article class="quadrant" data-q="${quadrant.id}">
@@ -202,15 +281,22 @@ function renderBoard() {
   });
 }
 
-function renderTask(task) {
+function renderTask(task, showDate) {
+  const quadrant = QUADRANTS.find((item) => item.id === task.quadrant);
   const note = task.note ? `<p class="task-note">${escapeHtml(task.note)}</p>` : "";
+  const meta = showDate
+    ? `<p class="task-meta"><span class="swatch q${task.quadrant}" title="${quadrant.title}"></span>${escapeHtml(task.scheduled_on || "未安排")}</p>`
+    : task.scheduled_on
+      ? `<p class="task-meta">${escapeHtml(task.scheduled_on)}</p>`
+      : "";
   const timerLabel = task.done ? "已完成" : task.running ? "暂停" : "开始计时";
   return `
-    <article class="task ${task.running ? "is-running" : ""} ${task.done ? "is-done" : ""}" data-id="${task.id}">
+    <article class="task q${task.quadrant} ${task.running ? "is-running" : ""} ${task.done ? "is-done" : ""}" data-id="${task.id}">
       <div class="task-title">
         <strong>${escapeHtml(task.title)}</strong>
         <span class="timer" data-timer="${task.id}">${formatDuration(liveSeconds(task))}</span>
       </div>
+      ${meta}
       ${note}
       <div class="task-actions">
         <button type="button" class="timer-btn ${task.running ? "is-running" : ""}" data-action="timer" ${task.done ? "disabled" : ""}>${timerLabel}</button>
@@ -284,7 +370,7 @@ function renderStats() {
             </div>`
               )
               .join("")}</div>`
-          : `<p class="empty">这个范围内还没有计时。回到象限页，给一件事按下开始。</p>`
+          : `<p class="empty">这个范围内还没有计时。回到清单，给一件事按下开始。</p>`
       }
     </section>
   `;
@@ -303,8 +389,9 @@ function tick() {
   if (!state.board) return;
   els.todayTotal.textContent = `今日专注 ${formatHuman(liveTodaySeconds())}`;
   state.board.tasks.forEach((task) => {
-    const node = document.querySelector(`[data-timer="${task.id}"]`);
-    if (node) node.textContent = formatDuration(liveSeconds(task));
+    document.querySelectorAll(`[data-timer="${task.id}"]`).forEach((node) => {
+      node.textContent = formatDuration(liveSeconds(task));
+    });
   });
 }
 
@@ -312,6 +399,7 @@ async function openEditor(task) {
   state.editingId = task.id;
   els.editTitle.value = task.title;
   els.editNote.value = task.note;
+  els.editDate.value = task.scheduled_on || "";
   els.editQuadrant.value = String(task.quadrant);
   els.sessionList.innerHTML = "";
   els.sessionEmpty.hidden = false;
@@ -336,52 +424,7 @@ function formatClock(value) {
   return `${date.getMonth() + 1}/${date.getDate()} ${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
 }
 
-document.querySelectorAll(".tab").forEach((tab) => {
-  tab.addEventListener("click", async () => {
-    state.view = tab.dataset.view;
-    render();
-    if (state.view === "stats") await loadStats();
-  });
-});
-
-document.getElementById("range-tabs").addEventListener("click", async (event) => {
-  const button = event.target.closest("[data-range]");
-  if (!button) return;
-  state.range = button.dataset.range;
-  document.querySelectorAll("[data-range]").forEach((chip) => {
-    chip.classList.toggle("is-active", chip.dataset.range === state.range);
-  });
-  await loadStats();
-});
-
-els.showDone.addEventListener("change", () => {
-  state.showDone = els.showDone.checked;
-  renderBoard();
-});
-
-els.seedBtn.addEventListener("click", async () => {
-  for (const task of SAMPLE_TASKS) {
-    await mutate("/api/tasks", { method: "POST", body: JSON.stringify(task) });
-  }
-});
-
-els.board.addEventListener("submit", async (event) => {
-  const form = event.target.closest(".add-form");
-  if (!form) return;
-  event.preventDefault();
-  const input = form.querySelector("input");
-  const title = input.value.trim();
-  if (!title) {
-    setBanner("请填写事项名称", true);
-    return;
-  }
-  await mutate("/api/tasks", {
-    method: "POST",
-    body: JSON.stringify({ title, quadrant: Number(form.dataset.quadrant) }),
-  });
-});
-
-els.board.addEventListener("click", async (event) => {
+async function handleTaskAction(event) {
   const button = event.target.closest("[data-action]");
   const card = event.target.closest(".task");
   if (!button || !card || !state.board) return;
@@ -402,7 +445,98 @@ els.board.addEventListener("click", async (event) => {
       await mutate(`/api/tasks/${task.id}`, { method: "DELETE" });
     }
   }
+}
+
+document.querySelectorAll(".tab").forEach((tab) => {
+  tab.addEventListener("click", async () => {
+    state.view = tab.dataset.view;
+    render();
+    if (state.view === "stats") await loadStats();
+  });
 });
+
+document.getElementById("range-tabs").addEventListener("click", async (event) => {
+  const button = event.target.closest("[data-range]");
+  if (!button) return;
+  state.range = button.dataset.range;
+  document.querySelectorAll("[data-range]").forEach((chip) => {
+    chip.classList.toggle("is-active", chip.dataset.range === state.range);
+  });
+  await loadStats();
+});
+
+document.querySelectorAll(".show-done").forEach((input) => {
+  input.addEventListener("change", () => {
+    state.showDone = input.checked;
+    render();
+  });
+});
+
+document.querySelectorAll(".seed-btn").forEach((button) => {
+  button.addEventListener("click", async () => {
+    for (const task of SAMPLE_TASKS) {
+      await mutate("/api/tasks", {
+        method: "POST",
+        body: JSON.stringify({
+          title: task.title,
+          quadrant: task.quadrant,
+          scheduled_on: localDateString(task.dayOffset),
+        }),
+      });
+    }
+  });
+});
+
+els.listQuadrant.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-quadrant]");
+  if (!button) return;
+  state.listQuadrant = Number(button.dataset.quadrant);
+  els.listQuadrant.querySelectorAll(".pick").forEach((pick) => {
+    pick.classList.toggle("is-active", Number(pick.dataset.quadrant) === state.listQuadrant);
+  });
+});
+
+els.listAdd.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const title = els.listTitle.value.trim();
+  if (!title) {
+    setBanner("请填写事项名称", true);
+    return;
+  }
+  await mutate("/api/tasks", {
+    method: "POST",
+    body: JSON.stringify({
+      title,
+      quadrant: state.listQuadrant,
+      scheduled_on: els.listDate.value || "",
+    }),
+  });
+  els.listTitle.value = "";
+  els.listDate.value = localDateString(0);
+});
+
+els.board.addEventListener("submit", async (event) => {
+  const form = event.target.closest(".add-form");
+  if (!form) return;
+  event.preventDefault();
+  const input = form.querySelector("input");
+  const title = input.value.trim();
+  if (!title) {
+    setBanner("请填写事项名称", true);
+    return;
+  }
+  await mutate("/api/tasks", {
+    method: "POST",
+    body: JSON.stringify({
+      title,
+      quadrant: Number(form.dataset.quadrant),
+      scheduled_on: localDateString(0),
+    }),
+  });
+});
+
+els.todoList.addEventListener("click", handleTaskAction);
+els.board.addEventListener("click", handleTaskAction);
 
 els.editorForm.addEventListener("submit", async (event) => {
   const submitter = event.submitter;
@@ -415,10 +549,12 @@ els.editorForm.addEventListener("submit", async (event) => {
       title: els.editTitle.value,
       note: els.editNote.value,
       quadrant: Number(els.editQuadrant.value),
+      scheduled_on: els.editDate.value || "",
     }),
   });
   els.editor.close();
 });
 
+els.listDate.value = localDateString(0);
 setInterval(tick, 250);
 loadBoard();

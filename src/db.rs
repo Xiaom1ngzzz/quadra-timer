@@ -6,8 +6,8 @@ use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::error::{AppError, AppResult};
 use crate::models::{
-    validate_note, validate_quadrant, validate_title, BoardView, CreateTask, DailyStat,
-    QuadrantStat, SessionView, StatsView, TaskStat, TaskView, UpdateTask,
+    validate_note, validate_quadrant, validate_scheduled_on, validate_title, BoardView, CreateTask,
+    DailyStat, QuadrantStat, SessionView, StatsView, TaskStat, TaskView, UpdateTask,
 };
 use crate::timeutil::{
     clamp_offset, local_date, local_midnight_utc, now_utc, overlap_seconds, parse_rfc3339,
@@ -70,6 +70,23 @@ fn init(conn: &Connection) -> rusqlite::Result<()> {
         CREATE INDEX IF NOT EXISTS idx_sessions_open ON sessions(ended_at);
         ",
     )?;
+    ensure_scheduled_on(conn)?;
+    Ok(())
+}
+
+fn ensure_scheduled_on(conn: &Connection) -> rusqlite::Result<()> {
+    let mut stmt = conn.prepare("PRAGMA table_info(tasks)")?;
+    let columns = stmt.query_map([], |row| row.get::<_, String>(1))?;
+    let has_column = columns
+        .filter_map(Result::ok)
+        .any(|name| name == "scheduled_on");
+    if !has_column {
+        conn.execute("ALTER TABLE tasks ADD COLUMN scheduled_on TEXT", [])?;
+        conn.execute(
+            "UPDATE tasks SET scheduled_on = substr(created_at, 1, 10) WHERE scheduled_on IS NULL",
+            [],
+        )?;
+    }
     Ok(())
 }
 
@@ -81,6 +98,7 @@ struct TaskRow {
     done: bool,
     created_at: String,
     completed_at: Option<String>,
+    scheduled_on: Option<String>,
 }
 
 struct SessionRow {
@@ -92,7 +110,7 @@ struct SessionRow {
 
 fn load_tasks(conn: &Connection) -> AppResult<Vec<TaskRow>> {
     let mut stmt = conn.prepare(
-        "SELECT id, title, note, quadrant, done, created_at, completed_at
+        "SELECT id, title, note, quadrant, done, created_at, completed_at, scheduled_on
          FROM tasks
          ORDER BY done ASC, id DESC",
     )?;
@@ -105,6 +123,7 @@ fn load_tasks(conn: &Connection) -> AppResult<Vec<TaskRow>> {
             done: row.get::<_, i64>(4)? != 0,
             created_at: row.get(5)?,
             completed_at: row.get(6)?,
+            scheduled_on: row.get(7)?,
         })
     })?;
     Ok(rows.collect::<Result<Vec<_>, _>>()?)
@@ -127,7 +146,7 @@ fn load_sessions(conn: &Connection) -> AppResult<Vec<SessionRow>> {
 
 fn require_task(conn: &Connection, id: i64) -> AppResult<TaskRow> {
     conn.query_row(
-        "SELECT id, title, note, quadrant, done, created_at, completed_at FROM tasks WHERE id = ?1",
+        "SELECT id, title, note, quadrant, done, created_at, completed_at, scheduled_on FROM tasks WHERE id = ?1",
         params![id],
         |row| {
             Ok(TaskRow {
@@ -138,6 +157,7 @@ fn require_task(conn: &Connection, id: i64) -> AppResult<TaskRow> {
                 done: row.get::<_, i64>(4)? != 0,
                 created_at: row.get(5)?,
                 completed_at: row.get(6)?,
+                scheduled_on: row.get(7)?,
             })
         },
     )
@@ -185,6 +205,7 @@ fn task_view(task: TaskRow, sessions: &[SessionRow], now: DateTime<Utc>) -> Task
         done: task.done,
         created_at: task.created_at,
         completed_at: task.completed_at,
+        scheduled_on: task.scheduled_on,
         total_seconds,
         running,
         running_since,
@@ -223,12 +244,21 @@ pub fn create_task(state: &AppState, input: CreateTask, tz_offset: i32) -> AppRe
     let title = validate_title(&input.title).map_err(AppError::BadRequest)?;
     let note = validate_note(input.note.as_deref().unwrap_or("")).map_err(AppError::BadRequest)?;
     let quadrant = validate_quadrant(input.quadrant).map_err(AppError::BadRequest)?;
+    let scheduled_on = match input.scheduled_on.as_deref() {
+        None => Some(
+            local_date(now_utc(), clamp_offset(tz_offset))
+                .format("%Y-%m-%d")
+                .to_string(),
+        ),
+        Some("") => None,
+        Some(value) => Some(validate_scheduled_on(value).map_err(AppError::BadRequest)?),
+    };
     let conn = state.lock()?;
     let now = to_rfc3339(now_utc());
     conn.execute(
-        "INSERT INTO tasks (title, note, quadrant, done, created_at, updated_at)
-         VALUES (?1, ?2, ?3, 0, ?4, ?4)",
-        params![title, note, quadrant, now],
+        "INSERT INTO tasks (title, note, quadrant, done, created_at, updated_at, scheduled_on)
+         VALUES (?1, ?2, ?3, 0, ?4, ?4, ?5)",
+        params![title, note, quadrant, now, scheduled_on],
     )?;
     drop(conn);
     board(state, tz_offset)
@@ -255,6 +285,12 @@ pub fn update_task(
         None => current.quadrant,
     };
     let done = input.done.unwrap_or(current.done);
+    let scheduled_on = match input.scheduled_on {
+        None => current.scheduled_on,
+        Some(None) => None,
+        Some(Some(value)) if value.trim().is_empty() => None,
+        Some(Some(value)) => Some(validate_scheduled_on(&value).map_err(AppError::BadRequest)?),
+    };
     let now = now_utc();
     let now_text = to_rfc3339(now);
     let completed_at = if done {
@@ -270,8 +306,8 @@ pub fn update_task(
     }
     conn.execute(
         "UPDATE tasks
-         SET title = ?1, note = ?2, quadrant = ?3, done = ?4, completed_at = ?5, updated_at = ?6
-         WHERE id = ?7",
+         SET title = ?1, note = ?2, quadrant = ?3, done = ?4, completed_at = ?5, updated_at = ?6, scheduled_on = ?7
+         WHERE id = ?8",
         params![
             title,
             note,
@@ -279,6 +315,7 @@ pub fn update_task(
             done as i64,
             completed_at,
             now_text,
+            scheduled_on,
             id
         ],
     )?;
@@ -500,6 +537,7 @@ mod tests {
                 title: "写方案".into(),
                 note: None,
                 quadrant: 2,
+                scheduled_on: None,
             },
             480,
         )
@@ -529,6 +567,7 @@ mod tests {
                 title: "事项甲".into(),
                 note: None,
                 quadrant: 1,
+                scheduled_on: None,
             },
             480,
         )
@@ -539,6 +578,7 @@ mod tests {
                 title: "事项乙".into(),
                 note: None,
                 quadrant: 3,
+                scheduled_on: None,
             },
             480,
         )
