@@ -63,16 +63,5 @@ PY
 fi
 
 url="http://127.0.0.1:${port}/"
-if command -v google-chrome >/dev/null 2>&1; then
-  exec google-chrome --app="$url" --class=quadrant-focus
-fi
-if command -v google-chrome-stable >/dev/null 2>&1; then
-  exec google-chrome-stable --app="$url" --class=quadrant-focus
-fi
-if command -v chromium >/dev/null 2>&1; then
-  exec chromium --app="$url" --class=quadrant-focus
-fi
-if command -v xdg-open >/dev/null 2>&1; then
-  exec xdg-open "$url"
-fi
-echo "请在浏览器打开 $url" >&2
+WINDOW="${QUADRANT_FOCUS_WINDOW:-/usr/bin/quadrant-focus-window}"
+exec "$WINDOW" "$url"

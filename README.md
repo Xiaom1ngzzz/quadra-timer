@@ -38,10 +38,10 @@ Linux 桌面（当前这台 Ubuntu 电脑）：
 
 ```bash
 sh packaging/build-linux-deb.sh
-sudo apt install ./dist/quadrant-focus_0.1.0_amd64.deb
+sudo apt install ./dist/quadrant-focus_0.1.1_amd64.deb
 ```
 
-安装后在应用列表打开「象限专注」。数据保存在 `~/.local/share/quadrant-focus/quadrant.db`。
+安装后在应用列表打开「象限专注」。它会打开自己的窗口，数据保存在 `~/.local/share/quadrant-focus/quadrant.db`。如果之前装过 0.1.0，再执行一次上面的安装命令即可升级。
 
 华为手机安装 `dist/quadrant-focus-huawei-arm64.apk`。把这个文件发到手机上，用文件管理打开并允许安装。应用数据只保存在手机里。若系统是不能安装安卓 APK 的纯血鸿蒙，这个安装包不能直接使用。
 

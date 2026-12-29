@@ -2,7 +2,7 @@
 set -eu
 
 ROOT="$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)"
-VERSION="0.1.0"
+VERSION="0.1.1"
 ARCH="amd64"
 STAGE="$ROOT/dist/linux-deb"
 OUT="$ROOT/dist/quadrant-focus_${VERSION}_${ARCH}.deb"
@@ -25,6 +25,7 @@ mkdir -p \
 
 install -m 755 "$TARGET_DIR/release/quadrant-focus" "$STAGE/usr/bin/quadrant-focus"
 install -m 755 packaging/linux/quadrant-focus-desktop "$STAGE/usr/bin/quadrant-focus-desktop"
+install -m 755 packaging/linux/quadrant-focus-window.py "$STAGE/usr/bin/quadrant-focus-window"
 install -m 644 packaging/linux/quadrant-focus.desktop "$STAGE/usr/share/applications/quadrant-focus.desktop"
 install -m 644 packaging/linux/icons/quadrant-focus-48.png "$STAGE/usr/share/icons/hicolor/48x48/apps/quadrant-focus.png"
 install -m 644 packaging/linux/icons/quadrant-focus-64.png "$STAGE/usr/share/icons/hicolor/64x64/apps/quadrant-focus.png"
@@ -38,7 +39,7 @@ Version: ${VERSION}
 Section: utils
 Priority: optional
 Architecture: ${ARCH}
-Depends: python3, curl
+Depends: python3, python3-gi, gir1.2-gtk-3.0, gir1.2-webkit2-4.0, curl
 Maintainer: mxm
 Description: 象限专注
  四象限待办清单，支持分段计时和统计。
