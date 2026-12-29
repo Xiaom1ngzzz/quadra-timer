@@ -1,0 +1,124 @@
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
+use http_body_util::BodyExt;
+use quadrant_focus::{app, open, AppState};
+use serde_json::{json, Value};
+use tower::ServiceExt;
+
+fn test_app() -> axum::Router {
+    app(AppState::new(open(":memory:").unwrap()))
+}
+
+async fn json_body(response: axum::response::Response) -> Value {
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    serde_json::from_slice(&bytes).unwrap()
+}
+
+#[tokio::test]
+async fn create_start_stop_and_stats() {
+    let app = test_app();
+
+    let created = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/tasks?tz_offset=480")
+                .header("content-type", "application/json")
+                .header("sec-fetch-site", "same-origin")
+                .body(Body::from(
+                    json!({ "title": "写周报", "quadrant": 2 }).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(created.status(), StatusCode::OK);
+    let board = json_body(created).await;
+    let id = board["tasks"][0]["id"].as_i64().unwrap();
+    assert!(board["tasks"][0]["scheduled_on"].as_str().unwrap().len() == 10);
+
+    let started = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/tasks/{id}/timer/start?tz_offset=480"))
+                .header("sec-fetch-site", "same-origin")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(started.status(), StatusCode::OK);
+    let board = json_body(started).await;
+    assert_eq!(board["active_task_id"], id);
+
+    tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+
+    let stopped = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/tasks/{id}/timer/stop?tz_offset=480"))
+                .header("sec-fetch-site", "same-origin")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let board = json_body(stopped).await;
+    assert!(board["tasks"][0]["total_seconds"].as_i64().unwrap() >= 1);
+    assert_eq!(board["tasks"][0]["session_count"], 1);
+
+    let stats = app
+        .oneshot(
+            Request::builder()
+                .uri("/api/stats?range=all&tz_offset=480")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(stats.status(), StatusCode::OK);
+    let stats = json_body(stats).await;
+    assert!(stats["total_seconds"].as_i64().unwrap() >= 1);
+    assert_eq!(stats["by_quadrant"][1]["quadrant"], 2);
+}
+
+#[tokio::test]
+async fn homepage_embeds_board_without_waiting_on_extra_requests() {
+    let app = test_app();
+    let response = app
+        .oneshot(Request::builder().uri("/").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    let html = String::from_utf8(bytes.to_vec()).unwrap();
+    assert!(html.contains("id=\"bootstrap-board\""));
+    assert!(html.contains("\"tasks\":"));
+    assert!(!html.contains("src=\"/app.js\""));
+    assert!(html.contains("id=\"bootstrap-board\" type=\"application/json\">{"));
+}
+
+#[tokio::test]
+async fn rejects_cross_site_writes() {
+    let app = test_app();
+    let response = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/tasks")
+                .header("content-type", "application/json")
+                .header("sec-fetch-site", "cross-site")
+                .body(Body::from(
+                    json!({ "title": "不该写入", "quadrant": 1 }).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+}

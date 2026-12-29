@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>象限专注</title>
+    <link rel="icon" href="/favicon.ico" />
+    <style>/*__STYLES__*/</style>
+  </head>
+  <body>
+    <div class="shell">
+      <header class="topbar">
+        <div>
+          <p class="eyebrow">待办清单 · 分段计时</p>
+          <h1>象限专注</h1>
+        </div>
+        <div class="topbar-actions">
+          <p class="today-total" id="today-total">今日专注 0 分钟</p>
+          <nav class="tabs" aria-label="页面">
+            <button type="button" class="tab is-active" data-view="list">清单</button>
+            <button type="button" class="tab" data-view="board">象限</button>
+            <button type="button" class="tab" data-view="stats">统计</button>
+          </nav>
+        </div>
+      </header>
+
+      <p class="banner" id="banner" hidden></p>
+      <p class="status" id="status" hidden>正在读取清单…</p>
+
+      <main id="list-view">
+        <div class="toolbar">
+          <label class="toggle">
+            <input type="checkbox" class="show-done" />
+            显示已完成
+          </label>
+          <button type="button" class="ghost seed-btn" hidden>放入四件示例事项</button>
+        </div>
+        <ul class="legend" aria-label="象限颜色">
+          <li><span class="swatch q1"></span>重要且紧急</li>
+          <li><span class="swatch q2"></span>重要不紧急</li>
+          <li><span class="swatch q3"></span>紧急不重要</li>
+          <li><span class="swatch q4"></span>不重要不紧急</li>
+        </ul>
+        <form class="list-add" id="list-add">
+          <input id="list-title" maxlength="80" placeholder="添加一项待办" />
+          <input id="list-date" type="date" />
+          <div class="quadrant-picks" id="list-quadrant" role="radiogroup" aria-label="象限">
+            <button type="button" class="pick q1 is-active" data-quadrant="1" title="重要且紧急" aria-label="重要且紧急"></button>
+            <button type="button" class="pick q2" data-quadrant="2" title="重要不紧急" aria-label="重要不紧急"></button>
+            <button type="button" class="pick q3" data-quadrant="3" title="紧急不重要" aria-label="紧急不重要"></button>
+            <button type="button" class="pick q4" data-quadrant="4" title="不重要不紧急" aria-label="不重要不紧急"></button>
+          </div>
+          <button class="primary" type="submit">添加</button>
+        </form>
+        <section class="todo-list" id="todo-list" aria-live="polite"></section>
+      </main>
+
+      <main id="board-view" hidden>
+        <div class="toolbar">
+          <label class="toggle">
+            <input type="checkbox" class="show-done" />
+            显示已完成
+          </label>
+        </div>
+        <section class="board" id="board" aria-live="polite"></section>
+      </main>
+
+      <main id="stats-view" hidden>
+        <div class="range-tabs" id="range-tabs">
+          <button type="button" class="chip is-active" data-range="today">今日</button>
+          <button type="button" class="chip" data-range="week">本周</button>
+          <button type="button" class="chip" data-range="month">本月</button>
+          <button type="button" class="chip" data-range="all">全部</button>
+        </div>
+        <section class="stats" id="stats"></section>
+      </main>
+    </div>
+
+    <dialog id="editor">
+      <form method="dialog" id="editor-form">
+        <h2 id="editor-title">编辑事项</h2>
+        <label>
+          名称
+          <input id="edit-title" maxlength="80" required />
+        </label>
+        <label>
+          备注
+          <textarea id="edit-note" maxlength="500" rows="3"></textarea>
+        </label>
+        <label>
+          安排日期
+          <input id="edit-date" type="date" />
+        </label>
+        <label>
+          象限
+          <select id="edit-quadrant">
+            <option value="1">重要且紧急</option>
+            <option value="2">重要不紧急</option>
+            <option value="3">紧急不重要</option>
+            <option value="4">不重要不紧急</option>
+          </select>
+        </label>
+        <div class="dialog-actions">
+          <button type="submit" value="cancel" class="ghost">取消</button>
+          <button type="submit" value="save" class="primary">保存</button>
+        </div>
+      </form>
+      <section class="sessions">
+        <h3>计时记录</h3>
+        <p class="muted" id="session-empty">还没有计时段。开始一次专注后，这里会留下每一段。</p>
+        <ol id="session-list"></ol>
+      </section>
+    </dialog>
+
+    <script id="bootstrap-board" type="application/json">__BOOTSTRAP__</script>
+    <script>/*__SCRIPT__*/</script>
+  </body>
+</html>
