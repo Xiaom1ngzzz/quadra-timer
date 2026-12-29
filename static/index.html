@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>象限专注</title>
+    <link rel="icon" href="/favicon.ico" />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div class="shell">
+      <header class="topbar">
+        <div>
+          <p class="eyebrow">四象限 · 分段计时</p>
+          <h1>象限专注</h1>
+        </div>
+        <div class="topbar-actions">
+          <p class="today-total" id="today-total">今日专注 0 分钟</p>
+          <nav class="tabs" aria-label="页面">
+            <button type="button" class="tab is-active" data-view="board">象限</button>
+            <button type="button" class="tab" data-view="stats">统计</button>
+          </nav>
+        </div>
+      </header>
+
+      <p class="banner" id="banner" hidden></p>
+      <p class="status" id="status">正在读取清单…</p>
+
+      <main id="board-view">
+        <div class="toolbar">
+          <label class="toggle">
+            <input type="checkbox" id="show-done" />
+            显示已完成
+          </label>
+          <button type="button" class="ghost" id="seed-btn" hidden>放入四件示例事项</button>
+        </div>
+        <section class="board" id="board" aria-live="polite"></section>
+      </main>
+
+      <main id="stats-view" hidden>
+        <div class="range-tabs" id="range-tabs">
+          <button type="button" class="chip is-active" data-range="today">今日</button>
+          <button type="button" class="chip" data-range="week">本周</button>
+          <button type="button" class="chip" data-range="month">本月</button>
+          <button type="button" class="chip" data-range="all">全部</button>
+        </div>
+        <section class="stats" id="stats"></section>
+      </main>
+    </div>
+
+    <dialog id="editor">
+      <form method="dialog" id="editor-form">
+        <h2 id="editor-title">编辑事项</h2>
+        <label>
+          名称
+          <input id="edit-title" maxlength="80" required />
+        </label>
+        <label>
+          备注
+          <textarea id="edit-note" maxlength="500" rows="3"></textarea>
+        </label>
+        <label>
+          象限
+          <select id="edit-quadrant">
+            <option value="1">重要且紧急</option>
+            <option value="2">重要不紧急</option>
+            <option value="3">紧急不重要</option>
+            <option value="4">不重要不紧急</option>
+          </select>
+        </label>
+        <div class="dialog-actions">
+          <button type="submit" value="cancel" class="ghost">取消</button>
+          <button type="submit" value="save" class="primary">保存</button>
+        </div>
+      </form>
+      <section class="sessions">
+        <h3>计时记录</h3>
+        <p class="muted" id="session-empty">还没有计时段。开始一次专注后，这里会留下每一段。</p>
+        <ol id="session-list"></ol>
+      </section>
+    </dialog>
+
+    <script src="/app.js"></script>
+  </body>
+</html>
