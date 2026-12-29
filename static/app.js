@@ -394,7 +394,7 @@ function renderStats() {
               .map(
                 (item) => `
             <div class="rank-row">
-              <span>${escapeHtml(item.title)}</span>
+              <span title="${escapeHtml(item.title)}">${escapeHtml(item.title)}</span>
               <div class="track"><div class="fill q${item.quadrant}" style="width:${(item.seconds / maxTask) * 100}%"></div></div>
               <strong>${formatHuman(item.seconds)}</strong>
             </div>`

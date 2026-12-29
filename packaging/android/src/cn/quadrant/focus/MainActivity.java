@@ -1,8 +1,10 @@
 package cn.quadrant.focus;
 
 import android.app.Activity;
+import android.graphics.Color;
 import android.os.Bundle;
 import android.view.ViewGroup;
+import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.widget.FrameLayout;
@@ -24,6 +26,8 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         FrameLayout root = new FrameLayout(this);
+        int paper = Color.rgb(0xF3, 0xEF, 0xE6);
+        root.setBackgroundColor(paper);
         TextView loading = new TextView(this);
         loading.setText("正在打开象限专注…");
         loading.setTextSize(18);
@@ -36,6 +40,15 @@ public class MainActivity extends Activity {
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
+        settings.setUseWideViewPort(true);
+        settings.setLoadWithOverviewMode(true);
+        settings.setSupportZoom(false);
+        settings.setBuiltInZoomControls(false);
+        // Keep the layout stable when the system font size is enlarged.
+        settings.setTextZoom(100);
+        webView.setBackgroundColor(paper);
+        // Without a WebChromeClient, window.confirm() always returns false.
+        webView.setWebChromeClient(new WebChromeClient());
         webView.setVisibility(WebView.GONE);
         root.addView(webView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,

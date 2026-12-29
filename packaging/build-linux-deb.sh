@@ -2,7 +2,7 @@
 set -eu
 
 ROOT="$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)"
-VERSION="0.1.1"
+VERSION="0.1.3"
 ARCH="amd64"
 STAGE="$ROOT/dist/linux-deb"
 OUT="$ROOT/dist/quadrant-focus_${VERSION}_${ARCH}.deb"

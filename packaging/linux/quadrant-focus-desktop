@@ -24,6 +24,17 @@ port=""
 if [ -f "$PORT_FILE" ] && [ -f "$PID_FILE" ]; then
   port="$(cat "$PORT_FILE")"
   pid="$(cat "$PID_FILE")"
+  # After a package upgrade the old server keeps serving the old UI.
+  case "$(readlink "/proc/$pid/exe" 2>/dev/null || true)" in
+    "$BIN (deleted)")
+      kill "$pid" 2>/dev/null || true
+      i=0
+      while alive "$pid" && [ "$i" -lt 30 ]; do
+        i=$((i + 1))
+        sleep 0.1
+      done
+      ;;
+  esac
   if alive "$pid" && ready "$port"; then
     :
   else

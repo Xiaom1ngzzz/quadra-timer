@@ -17,6 +17,11 @@
   box-sizing: border-box;
 }
 
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
 html,
 body {
   margin: 0;
@@ -163,6 +168,7 @@ h1 {
 
 .swatch,
 .pick {
+  flex-shrink: 0;
   width: 12px;
   height: 12px;
   border-radius: 50%;
@@ -216,6 +222,7 @@ h1 {
 
 .todo-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 18px;
 }
 
@@ -329,7 +336,14 @@ h1 {
 }
 
 .task-title strong {
+  min-width: 0;
   font-size: 15px;
+}
+
+.task-title strong,
+.task-note {
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .task.is-done .task-title strong {
@@ -354,14 +368,20 @@ h1 {
   flex-wrap: wrap;
 }
 
+.range-tabs {
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
 .stats {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
 }
 
 .stat-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;
 }
 
@@ -384,25 +404,32 @@ h1 {
 .stat-card strong {
   display: block;
   margin-top: 8px;
-  font-size: 28px;
+  font-size: clamp(22px, 2.6vw, 28px);
   font-family: var(--serif);
+  overflow-wrap: anywhere;
+}
+
+.panel h2 {
+  margin: 0 0 12px;
 }
 
 .bars,
 .rank,
 .days {
   display: grid;
-  gap: 10px;
-  margin-top: 12px;
+  grid-template-columns: 7em minmax(0, 1fr) minmax(7.5em, max-content);
+  gap: 10px 12px;
+  align-items: center;
+}
+
+.rank {
+  grid-template-columns: minmax(7em, 32%) minmax(0, 1fr) minmax(7.5em, max-content);
 }
 
 .bar-row,
 .rank-row,
 .day-row {
-  display: grid;
-  grid-template-columns: 132px 1fr auto;
-  gap: 10px;
-  align-items: center;
+  display: contents;
 }
 
 .bar-row span,
@@ -414,7 +441,27 @@ h1 {
   white-space: nowrap;
 }
 
+.bar-row span,
+.rank-row span,
+.day-row span {
+  min-width: 0;
+}
+
+.rank-row span {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}
+
+.bar-row strong,
+.rank-row strong,
+.day-row strong {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
 .track {
+  min-width: 0;
   height: 10px;
   background: #efe7da;
   border-radius: 999px;
@@ -479,25 +526,326 @@ dialog::backdrop {
 @media (max-width: 860px) {
   .topbar,
   .board,
-  .stat-grid,
   .list-add {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
-  .bar-row,
-  .rank-row,
-  .day-row {
-    grid-template-columns: 1fr auto;
-  }
-
-  .bar-row .track,
-  .rank-row .track,
-  .day-row .track {
-    grid-column: 1 / -1;
+  .stat-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .topbar,
   .topbar-actions {
     align-items: flex-start;
+  }
+
+  .topbar {
+    flex-wrap: wrap;
+    gap: 12px 20px;
+  }
+}
+
+@media (max-width: 640px) {
+  .rank {
+    grid-template-columns: minmax(0, 1fr) max-content;
+    row-gap: 4px;
+  }
+
+  .rank-row span { grid-column: 1 / -1; }
+  .rank-row + .rank-row span { margin-top: 10px; }
+  .rank-row .track { grid-column: 1; }
+  .rank-row strong { grid-column: 2; }
+}
+
+@media (max-width: 640px) {
+  body {
+    font-size: 15px;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .shell {
+    width: calc(100% - 24px);
+    padding: 14px 0 28px;
+  }
+
+  .topbar {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 12px 10px;
+    margin-bottom: 12px;
+  }
+
+  .eyebrow {
+    display: none;
+  }
+
+  h1 {
+    font-size: 26px;
+    line-height: 1.2;
+    white-space: nowrap;
+  }
+
+  .topbar-actions {
+    display: contents;
+  }
+
+  .today-total {
+    font-size: 13px;
+    text-align: right;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .tabs {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+    padding: 4px;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+  }
+
+  .tab {
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    padding: 8px 0;
+    min-height: 38px;
+  }
+
+  .tab.is-active {
+    background: var(--ink);
+  }
+
+  .toolbar {
+    margin-bottom: 10px;
+    flex-wrap: wrap;
+  }
+
+  .toggle {
+    font-size: 14px;
+    white-space: nowrap;
+    min-height: 32px;
+  }
+
+  .toggle input {
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    accent-color: var(--ink);
+  }
+
+  .seed-btn {
+    padding: 6px 12px;
+    font-size: 13px;
+  }
+
+  .legend {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px 12px;
+    margin-bottom: 12px;
+    font-size: 12px;
+  }
+
+  .legend li {
+    white-space: nowrap;
+  }
+
+  .swatch {
+    width: 10px;
+    height: 10px;
+  }
+
+  .list-add {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      "title title add"
+      "date picks picks";
+    gap: 10px;
+    padding: 12px;
+    margin-bottom: 16px;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+  }
+
+  #list-title { grid-area: title; }
+  #list-date { grid-area: date; }
+  #list-quadrant { grid-area: picks; }
+  .list-add .primary {
+    grid-area: add;
+    align-self: stretch;
+    padding: 8px 18px;
+  }
+
+  .list-add input,
+  .add-form input,
+  #editor input,
+  #editor textarea,
+  #editor select {
+    min-width: 0;
+    min-height: 42px;
+    padding: 8px 10px;
+    font-size: 16px;
+  }
+
+  .list-add input {
+    width: 100%;
+  }
+
+  #list-date {
+    font-size: 14px;
+    padding: 8px;
+  }
+
+  .quadrant-picks {
+    justify-self: end;
+    gap: 10px;
+    padding: 0 4px;
+  }
+
+  .pick {
+    position: relative;
+    width: 22px;
+    height: 22px;
+  }
+
+  .pick::after {
+    content: "";
+    position: absolute;
+    top: -10px;
+    bottom: -10px;
+    left: -5px;
+    right: -5px;
+  }
+
+  .task {
+    padding: 12px;
+  }
+
+  .task-title {
+    align-items: baseline;
+  }
+
+  .task-title strong {
+    line-height: 1.4;
+  }
+
+  .timer {
+    flex-shrink: 0;
+    font-size: 14px;
+  }
+
+  .task-actions {
+    display: grid;
+    grid-template-columns: 1.6fr 1fr 1fr 1fr;
+    gap: 6px;
+  }
+
+  .task-actions button {
+    min-width: 0;
+    min-height: 36px;
+    padding: 6px 2px;
+    font-size: 13px;
+  }
+
+  .board {
+    gap: 12px;
+  }
+
+  .quadrant {
+    min-height: 0;
+    padding: 12px;
+    border-radius: 16px;
+  }
+
+  .quadrant h2 {
+    font-size: 16px;
+    margin-bottom: 2px;
+  }
+
+  .range-tabs {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+    margin-bottom: 12px;
+  }
+
+  .chip {
+    padding: 7px 0;
+    font-size: 14px;
+  }
+
+  .stats {
+    gap: 12px;
+  }
+
+  .stat-grid {
+    gap: 10px;
+  }
+
+  .stat-card,
+  .panel {
+    padding: 12px;
+    border-radius: 16px;
+  }
+
+  .stat-card strong {
+    margin-top: 4px;
+    font-size: 20px;
+    overflow-wrap: normal;
+    word-break: keep-all;
+  }
+
+  .bars,
+  .days,
+  .rank {
+    font-size: 13px;
+    column-gap: 8px;
+  }
+
+  .bars,
+  .days {
+    grid-template-columns: 6.2em minmax(0, 1fr) max-content;
+  }
+
+  dialog {
+    width: 100%;
+    max-width: 100%;
+    max-height: 90vh;
+    margin: auto 0 0;
+    padding: 18px 16px 24px;
+    border-radius: 20px 20px 0 0;
+    border-bottom: 0;
+    overflow-y: auto;
+  }
+
+  #editor-title {
+    margin: 0;
+    font-size: 18px;
+  }
+
+  #editor label {
+    font-size: 14px;
+  }
+
+  #editor input,
+  #editor textarea,
+  #editor select {
+    color: var(--ink);
+  }
+
+  .dialog-actions button {
+    flex: 1;
+    min-height: 42px;
+  }
+
+  #session-list {
+    font-size: 13px;
   }
 }
