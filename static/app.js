@@ -121,15 +121,37 @@ function setStatus(message) {
 }
 
 async function api(path, options = {}) {
-  const response = await fetch(withTz(path), {
-    headers: { "Content-Type": "application/json", ...(options.headers || {}) },
-    ...options,
-  });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    throw new Error(data.error || "请求失败");
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const response = await fetch(withTz(path), {
+      headers: { "Content-Type": "application/json", ...(options.headers || {}) },
+      ...options,
+      signal: controller.signal,
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(data.error || "请求失败");
+    }
+    return data;
+  } catch (error) {
+    if (error && error.name === "AbortError") {
+      throw new Error("请求超时，请重试");
+    }
+    throw error;
+  } finally {
+    clearTimeout(timer);
   }
-  return data;
+}
+
+function readBootstrap() {
+  const node = document.getElementById("bootstrap-board");
+  if (!node || !node.textContent.trim() || node.textContent.includes("__BOOTSTRAP__")) return null;
+  try {
+    return JSON.parse(node.textContent);
+  } catch {
+    return null;
+  }
 }
 
 function applyBoard(board) {
@@ -139,7 +161,13 @@ function applyBoard(board) {
 }
 
 async function loadBoard() {
-  setStatus(state.board ? "" : "正在读取清单…");
+  const boot = readBootstrap();
+  if (boot && !state.board) {
+    setStatus("");
+    applyBoard(boot);
+  } else if (!state.board) {
+    setStatus("正在读取清单…");
+  }
   try {
     const board = await api("/api/board");
     setBanner("");
@@ -147,7 +175,9 @@ async function loadBoard() {
     applyBoard(board);
   } catch (error) {
     setStatus("");
-    setBanner(error.message || "清单读取失败，请稍后重试", true);
+    if (!state.board) {
+      setBanner(error.message || "清单读取失败，请稍后重试", true);
+    }
   }
 }
 
@@ -218,8 +248,8 @@ function render() {
     button.hidden = state.board.tasks.length > 0;
   });
   if (!els.listDate.value) els.listDate.value = localDateString(0);
-  renderList();
-  renderBoard();
+  if (state.view === "list") renderList();
+  if (state.view === "board") renderBoard();
   if (state.view === "stats") renderStats();
 }
 

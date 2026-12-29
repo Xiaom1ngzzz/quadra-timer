@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>象限专注</title>
     <link rel="icon" href="/favicon.ico" />
-    <link rel="stylesheet" href="/styles.css" />
+    <style>/*__STYLES__*/</style>
   </head>
   <body>
     <div class="shell">
@@ -25,7 +25,7 @@
       </header>
 
       <p class="banner" id="banner" hidden></p>
-      <p class="status" id="status">正在读取清单…</p>
+      <p class="status" id="status" hidden>正在读取清单…</p>
 
       <main id="list-view">
         <div class="toolbar">
@@ -112,6 +112,7 @@
       </section>
     </dialog>
 
-    <script src="/app.js"></script>
+    <script id="bootstrap-board" type="application/json">__BOOTSTRAP__</script>
+    <script>/*__SCRIPT__*/</script>
   </body>
 </html>

@@ -1,5 +1,7 @@
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration as StdDuration;
 
 use chrono::{DateTime, Datelike, Duration, Utc};
 use rusqlite::{params, Connection, OptionalExtension};
@@ -46,10 +48,13 @@ pub fn open_path(path: &Path) -> rusqlite::Result<Connection> {
 }
 
 fn init(conn: &Connection) -> rusqlite::Result<()> {
+    conn.busy_timeout(StdDuration::from_secs(3))?;
     conn.execute_batch(
         "
         PRAGMA foreign_keys = ON;
         PRAGMA journal_mode = WAL;
+        PRAGMA synchronous = NORMAL;
+        PRAGMA temp_store = MEMORY;
         CREATE TABLE IF NOT EXISTS tasks (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             title TEXT NOT NULL,
@@ -71,6 +76,7 @@ fn init(conn: &Connection) -> rusqlite::Result<()> {
         ",
     )?;
     ensure_scheduled_on(conn)?;
+    conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")?;
     Ok(())
 }
 
@@ -182,19 +188,48 @@ fn close_open_sessions(conn: &Connection, now: DateTime<Utc>) -> AppResult<()> {
     Ok(())
 }
 
-fn task_view(task: TaskRow, sessions: &[SessionRow], now: DateTime<Utc>) -> TaskView {
+struct ParsedSession {
+    task_id: i64,
+    started_at: String,
+    start: DateTime<Utc>,
+    end: Option<DateTime<Utc>>,
+}
+
+fn parse_sessions(sessions: Vec<SessionRow>) -> Vec<ParsedSession> {
+    sessions
+        .into_iter()
+        .filter_map(|session| {
+            let (start, end) = session_bounds(&session)?;
+            Some(ParsedSession {
+                task_id: session.task_id,
+                started_at: session.started_at,
+                start,
+                end,
+            })
+        })
+        .collect()
+}
+
+fn group_sessions(sessions: &[ParsedSession]) -> HashMap<i64, Vec<&ParsedSession>> {
+    let mut grouped = HashMap::new();
+    for session in sessions {
+        grouped
+            .entry(session.task_id)
+            .or_insert_with(Vec::new)
+            .push(session);
+    }
+    grouped
+}
+
+fn task_view(task: TaskRow, sessions: &[&ParsedSession], now: DateTime<Utc>) -> TaskView {
     let mut total_seconds = 0;
-    let mut session_count = 0;
     let mut running = false;
     let mut running_since = None;
-    for session in sessions.iter().filter(|item| item.task_id == task.id) {
-        session_count += 1;
-        if let Some((start, end)) = session_bounds(session) {
-            total_seconds += overlap_seconds(start, end, None, now);
-            if end.is_none() {
-                running = true;
-                running_since = Some(session.started_at.clone());
-            }
+    for session in sessions {
+        total_seconds += overlap_seconds(session.start, session.end, None, now);
+        if session.end.is_none() {
+            running = true;
+            running_since = Some(session.started_at.clone());
         }
     }
     TaskView {
@@ -209,7 +244,7 @@ fn task_view(task: TaskRow, sessions: &[SessionRow], now: DateTime<Utc>) -> Task
         total_seconds,
         running,
         running_since,
-        session_count,
+        session_count: sessions.len() as i64,
     }
 }
 
@@ -217,10 +252,14 @@ pub fn board(state: &AppState, tz_offset: i32) -> AppResult<BoardView> {
     let conn = state.lock()?;
     let now = now_utc();
     let tasks = load_tasks(&conn)?;
-    let sessions = load_sessions(&conn)?;
+    let sessions = parse_sessions(load_sessions(&conn)?);
+    let grouped = group_sessions(&sessions);
     let views: Vec<TaskView> = tasks
         .into_iter()
-        .map(|task| task_view(task, &sessions, now))
+        .map(|task| {
+            let task_sessions = grouped.get(&task.id).map(Vec::as_slice).unwrap_or(&[]);
+            task_view(task, task_sessions, now)
+        })
         .collect();
     let active_task_id = views.iter().find(|task| task.running).map(|task| task.id);
     let today_start = local_midnight_utc(
@@ -229,8 +268,7 @@ pub fn board(state: &AppState, tz_offset: i32) -> AppResult<BoardView> {
     );
     let today_seconds = sessions
         .iter()
-        .filter_map(session_bounds)
-        .map(|(start, end)| overlap_seconds(start, end, Some(today_start), now))
+        .map(|session| overlap_seconds(session.start, session.end, Some(today_start), now))
         .sum();
     Ok(BoardView {
         now: to_rfc3339(now),
@@ -425,7 +463,8 @@ pub fn stats(state: &AppState, range: &str, tz_offset: i32) -> AppResult<StatsVi
     let offset = clamp_offset(tz_offset);
     let (range_name, window_start) = range_start(range, now, offset)?;
     let tasks = load_tasks(&conn)?;
-    let sessions = load_sessions(&conn)?;
+    let sessions = parse_sessions(load_sessions(&conn)?);
+    let grouped = group_sessions(&sessions);
 
     let mut by_quadrant = (1..=4)
         .map(|quadrant| QuadrantStat {
@@ -460,12 +499,12 @@ pub fn stats(state: &AppState, range: &str, tz_offset: i32) -> AppResult<StatsVi
 
         let mut task_seconds = 0;
         let mut task_sessions = 0;
-        for session in sessions.iter().filter(|item| item.task_id == task.id) {
-            if let Some((start, end)) = session_bounds(session) {
-                let seconds = overlap_seconds(start, end, window_start, now);
-                let end_point = end.unwrap_or(now).min(now);
-                let overlaps = end_point >= start
-                    && start <= now
+        if let Some(task_session_rows) = grouped.get(&task.id) {
+            for session in task_session_rows {
+                let seconds = overlap_seconds(session.start, session.end, window_start, now);
+                let end_point = session.end.unwrap_or(now).min(now);
+                let overlaps = end_point >= session.start
+                    && session.start <= now
                     && window_start.map(|bound| end_point >= bound).unwrap_or(true);
                 if overlaps {
                     task_sessions += 1;
@@ -498,8 +537,14 @@ pub fn stats(state: &AppState, range: &str, tz_offset: i32) -> AppResult<StatsVi
         let day_end = day_start + Duration::days(1);
         let seconds = sessions
             .iter()
-            .filter_map(session_bounds)
-            .map(|(start, end)| overlap_seconds(start, end, Some(day_start), day_end.min(now)))
+            .map(|session| {
+                overlap_seconds(
+                    session.start,
+                    session.end,
+                    Some(day_start),
+                    day_end.min(now),
+                )
+            })
             .sum();
         daily.push(DailyStat {
             date: date.to_string(),

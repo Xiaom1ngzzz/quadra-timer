@@ -88,6 +88,22 @@ async fn create_start_stop_and_stats() {
 }
 
 #[tokio::test]
+async fn homepage_embeds_board_without_waiting_on_extra_requests() {
+    let app = test_app();
+    let response = app
+        .oneshot(Request::builder().uri("/").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    let html = String::from_utf8(bytes.to_vec()).unwrap();
+    assert!(html.contains("id=\"bootstrap-board\""));
+    assert!(html.contains("\"tasks\":"));
+    assert!(!html.contains("src=\"/app.js\""));
+    assert!(html.contains("id=\"bootstrap-board\" type=\"application/json\">{"));
+}
+
+#[tokio::test]
 async fn rejects_cross_site_writes() {
     let app = test_app();
     let response = app

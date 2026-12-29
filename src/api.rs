@@ -64,8 +64,30 @@ async fn reject_cross_site_writes(request: Request, next: Next) -> Response {
     next.run(request).await
 }
 
-async fn index() -> Html<&'static str> {
-    Html(INDEX_HTML)
+async fn run_db<T, F>(work: F) -> AppResult<T>
+where
+    T: Send + 'static,
+    F: FnOnce() -> AppResult<T> + Send + 'static,
+{
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(|_| crate::error::AppError::Lock)?
+}
+
+fn render_index(board: &crate::models::BoardView) -> AppResult<String> {
+    let json = serde_json::to_string(board)
+        .map_err(|_| crate::error::AppError::Lock)?
+        .replace('<', "\\u003c");
+    let script = APP_JS.replace("</script", "<\\/script");
+    Ok(INDEX_HTML
+        .replace("/*__STYLES__*/", STYLES_CSS)
+        .replace("__BOOTSTRAP__", &json)
+        .replace("/*__SCRIPT__*/", &script))
+}
+
+async fn index(State(state): State<AppState>) -> AppResult<Html<String>> {
+    let board = run_db(move || db::board(&state, 0)).await?;
+    Ok(Html(render_index(&board)?))
 }
 
 async fn favicon() -> impl IntoResponse {
@@ -102,7 +124,8 @@ async fn board(
     State(state): State<AppState>,
     Query(query): Query<TzQuery>,
 ) -> AppResult<impl IntoResponse> {
-    Ok(Json(db::board(&state, tz(&query))?))
+    let offset = tz(&query);
+    Ok(Json(run_db(move || db::board(&state, offset)).await?))
 }
 
 async fn create_task(
@@ -110,7 +133,10 @@ async fn create_task(
     Query(query): Query<TzQuery>,
     Json(input): Json<CreateTask>,
 ) -> AppResult<impl IntoResponse> {
-    Ok(Json(db::create_task(&state, input, tz(&query))?))
+    let offset = tz(&query);
+    Ok(Json(
+        run_db(move || db::create_task(&state, input, offset)).await?,
+    ))
 }
 
 async fn update_task(
@@ -119,7 +145,10 @@ async fn update_task(
     Query(query): Query<TzQuery>,
     Json(input): Json<UpdateTask>,
 ) -> AppResult<impl IntoResponse> {
-    Ok(Json(db::update_task(&state, id, input, tz(&query))?))
+    let offset = tz(&query);
+    Ok(Json(
+        run_db(move || db::update_task(&state, id, input, offset)).await?,
+    ))
 }
 
 async fn delete_task(
@@ -127,7 +156,10 @@ async fn delete_task(
     Path(id): Path<i64>,
     Query(query): Query<TzQuery>,
 ) -> AppResult<impl IntoResponse> {
-    Ok(Json(db::delete_task(&state, id, tz(&query))?))
+    let offset = tz(&query);
+    Ok(Json(
+        run_db(move || db::delete_task(&state, id, offset)).await?,
+    ))
 }
 
 async fn start_timer(
@@ -135,7 +167,10 @@ async fn start_timer(
     Path(id): Path<i64>,
     Query(query): Query<TzQuery>,
 ) -> AppResult<impl IntoResponse> {
-    Ok(Json(db::start_timer(&state, id, tz(&query))?))
+    let offset = tz(&query);
+    Ok(Json(
+        run_db(move || db::start_timer(&state, id, offset)).await?,
+    ))
 }
 
 async fn stop_timer(
@@ -143,21 +178,26 @@ async fn stop_timer(
     Path(id): Path<i64>,
     Query(query): Query<TzQuery>,
 ) -> AppResult<impl IntoResponse> {
-    Ok(Json(db::stop_timer(&state, id, tz(&query))?))
+    let offset = tz(&query);
+    Ok(Json(
+        run_db(move || db::stop_timer(&state, id, offset)).await?,
+    ))
 }
 
 async fn list_sessions(
     State(state): State<AppState>,
     Path(id): Path<i64>,
 ) -> AppResult<impl IntoResponse> {
-    Ok(Json(db::list_sessions(&state, id)?))
+    Ok(Json(run_db(move || db::list_sessions(&state, id)).await?))
 }
 
 async fn stats(
     State(state): State<AppState>,
     Query(query): Query<StatsQuery>,
 ) -> AppResult<impl IntoResponse> {
-    let range = query.range.as_deref().unwrap_or("today");
+    let range = query.range.clone().unwrap_or_else(|| "today".into());
     let offset = query.tz_offset.unwrap_or(0);
-    Ok(Json(db::stats(&state, range, offset)?))
+    Ok(Json(
+        run_db(move || db::stats(&state, &range, offset)).await?,
+    ))
 }
