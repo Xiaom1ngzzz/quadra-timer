@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=象限专注
+Comment=四象限待办、分段计时和统计
+Exec=quadrant-focus-desktop
+Icon=quadrant-focus
+Terminal=false
+Categories=Office;Utility;
+StartupNotify=true
+StartupWMClass=quadrant-focus

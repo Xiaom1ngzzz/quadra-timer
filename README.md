@@ -31,3 +31,23 @@ cargo run
 ```bash
 cargo test
 ```
+
+## 安装包
+
+Linux 桌面（当前这台 Ubuntu 电脑）：
+
+```bash
+sh packaging/build-linux-deb.sh
+sudo apt install ./dist/quadrant-focus_0.1.0_amd64.deb
+```
+
+安装后在应用列表打开「象限专注」。数据保存在 `~/.local/share/quadrant-focus/quadrant.db`。
+
+华为手机安装 `dist/quadrant-focus-huawei-arm64.apk`。把这个文件发到手机上，用文件管理打开并允许安装。应用数据只保存在手机里。若系统是不能安装安卓 APK 的纯血鸿蒙，这个安装包不能直接使用。
+
+重新打包安卓安装包：
+
+```bash
+sh packaging/build-android-apk.sh
+```
+

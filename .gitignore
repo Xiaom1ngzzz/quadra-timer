@@ -1,6 +1,11 @@
 /target
 /data
+/dist
 **/*.db
 **/*.db-wal
 **/*.db-shm
 .DS_Store
+packaging/android/.gradle
+packaging/android/build
+packaging/android/app/build
+packaging/android/local.properties

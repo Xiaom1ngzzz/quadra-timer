@@ -23,7 +23,9 @@ async fn main() {
         .unwrap_or(47821);
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
     let listener = TcpListener::bind(addr).await.expect("无法绑定端口");
+    let bound = listener.local_addr().expect("无法读取监听端口");
     println!("象限专注已启动，数据文件：{db_path}");
+    println!("QUADRANT_READY http://127.0.0.1:{}", bound.port());
     axum::serve(listener, app(state))
         .await
         .expect("服务异常退出");
