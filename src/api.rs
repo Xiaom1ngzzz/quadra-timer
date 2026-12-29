@@ -1,5 +1,5 @@
 use axum::extract::{Path, Query, Request, State};
-use axum::http::{header, HeaderValue, Method, StatusCode};
+use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, patch, post};
@@ -8,6 +8,7 @@ use serde::Deserialize;
 
 use crate::db::{self, AppState};
 use crate::error::AppResult;
+use crate::identity::owner_from_headers;
 use crate::models::{CreateTask, StatsQuery, UpdateTask};
 
 const INDEX_HTML: &str = include_str!("../static/index.html");
@@ -85,9 +86,17 @@ fn render_index(board: &crate::models::BoardView) -> AppResult<String> {
         .replace("/*__SCRIPT__*/", &script))
 }
 
-async fn index(State(state): State<AppState>) -> AppResult<Html<String>> {
-    let board = run_db(move || db::board(&state, 0)).await?;
-    Ok(Html(render_index(&board)?))
+fn private_headers() -> [(header::HeaderName, HeaderValue); 1] {
+    [(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("private, no-store"),
+    )]
+}
+
+async fn index(State(state): State<AppState>, headers: HeaderMap) -> AppResult<impl IntoResponse> {
+    let owner = owner_from_headers(&headers).await?;
+    let board = run_db(move || db::board(&state, &owner, 0)).await?;
+    Ok((private_headers(), Html(render_index(&board)?)))
 }
 
 async fn favicon() -> impl IntoResponse {
@@ -123,19 +132,27 @@ async fn script() -> impl IntoResponse {
 async fn board(
     State(state): State<AppState>,
     Query(query): Query<TzQuery>,
+    headers: HeaderMap,
 ) -> AppResult<impl IntoResponse> {
+    let owner = owner_from_headers(&headers).await?;
     let offset = tz(&query);
-    Ok(Json(run_db(move || db::board(&state, offset)).await?))
+    Ok((
+        private_headers(),
+        Json(run_db(move || db::board(&state, &owner, offset)).await?),
+    ))
 }
 
 async fn create_task(
     State(state): State<AppState>,
     Query(query): Query<TzQuery>,
+    headers: HeaderMap,
     Json(input): Json<CreateTask>,
 ) -> AppResult<impl IntoResponse> {
+    let owner = owner_from_headers(&headers).await?;
     let offset = tz(&query);
-    Ok(Json(
-        run_db(move || db::create_task(&state, input, offset)).await?,
+    Ok((
+        private_headers(),
+        Json(run_db(move || db::create_task(&state, &owner, input, offset)).await?),
     ))
 }
 
@@ -143,11 +160,14 @@ async fn update_task(
     State(state): State<AppState>,
     Path(id): Path<i64>,
     Query(query): Query<TzQuery>,
+    headers: HeaderMap,
     Json(input): Json<UpdateTask>,
 ) -> AppResult<impl IntoResponse> {
+    let owner = owner_from_headers(&headers).await?;
     let offset = tz(&query);
-    Ok(Json(
-        run_db(move || db::update_task(&state, id, input, offset)).await?,
+    Ok((
+        private_headers(),
+        Json(run_db(move || db::update_task(&state, &owner, id, input, offset)).await?),
     ))
 }
 
@@ -155,10 +175,13 @@ async fn delete_task(
     State(state): State<AppState>,
     Path(id): Path<i64>,
     Query(query): Query<TzQuery>,
+    headers: HeaderMap,
 ) -> AppResult<impl IntoResponse> {
+    let owner = owner_from_headers(&headers).await?;
     let offset = tz(&query);
-    Ok(Json(
-        run_db(move || db::delete_task(&state, id, offset)).await?,
+    Ok((
+        private_headers(),
+        Json(run_db(move || db::delete_task(&state, &owner, id, offset)).await?),
     ))
 }
 
@@ -166,10 +189,13 @@ async fn start_timer(
     State(state): State<AppState>,
     Path(id): Path<i64>,
     Query(query): Query<TzQuery>,
+    headers: HeaderMap,
 ) -> AppResult<impl IntoResponse> {
+    let owner = owner_from_headers(&headers).await?;
     let offset = tz(&query);
-    Ok(Json(
-        run_db(move || db::start_timer(&state, id, offset)).await?,
+    Ok((
+        private_headers(),
+        Json(run_db(move || db::start_timer(&state, &owner, id, offset)).await?),
     ))
 }
 
@@ -177,27 +203,38 @@ async fn stop_timer(
     State(state): State<AppState>,
     Path(id): Path<i64>,
     Query(query): Query<TzQuery>,
+    headers: HeaderMap,
 ) -> AppResult<impl IntoResponse> {
+    let owner = owner_from_headers(&headers).await?;
     let offset = tz(&query);
-    Ok(Json(
-        run_db(move || db::stop_timer(&state, id, offset)).await?,
+    Ok((
+        private_headers(),
+        Json(run_db(move || db::stop_timer(&state, &owner, id, offset)).await?),
     ))
 }
 
 async fn list_sessions(
     State(state): State<AppState>,
     Path(id): Path<i64>,
+    headers: HeaderMap,
 ) -> AppResult<impl IntoResponse> {
-    Ok(Json(run_db(move || db::list_sessions(&state, id)).await?))
+    let owner = owner_from_headers(&headers).await?;
+    Ok((
+        private_headers(),
+        Json(run_db(move || db::list_sessions(&state, &owner, id)).await?),
+    ))
 }
 
 async fn stats(
     State(state): State<AppState>,
     Query(query): Query<StatsQuery>,
+    headers: HeaderMap,
 ) -> AppResult<impl IntoResponse> {
+    let owner = owner_from_headers(&headers).await?;
     let range = query.range.clone().unwrap_or_else(|| "today".into());
     let offset = query.tz_offset.unwrap_or(0);
-    Ok(Json(
-        run_db(move || db::stats(&state, &range, offset)).await?,
+    Ok((
+        private_headers(),
+        Json(run_db(move || db::stats(&state, &owner, &range, offset)).await?),
     ))
 }

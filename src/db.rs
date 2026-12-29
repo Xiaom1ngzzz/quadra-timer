@@ -63,7 +63,8 @@ fn init(conn: &Connection) -> rusqlite::Result<()> {
             done INTEGER NOT NULL DEFAULT 0,
             created_at TEXT NOT NULL,
             completed_at TEXT,
-            updated_at TEXT NOT NULL
+            updated_at TEXT NOT NULL,
+            owner_id TEXT NOT NULL DEFAULT 'local-owner'
         );
         CREATE TABLE IF NOT EXISTS sessions (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -76,7 +77,11 @@ fn init(conn: &Connection) -> rusqlite::Result<()> {
         ",
     )?;
     ensure_scheduled_on(conn)?;
-    conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")?;
+    ensure_owner_id(conn)?;
+    conn.execute_batch(
+        "CREATE INDEX IF NOT EXISTS idx_tasks_owner ON tasks(owner_id);
+         PRAGMA wal_checkpoint(TRUNCATE);",
+    )?;
     Ok(())
 }
 
@@ -93,6 +98,25 @@ fn ensure_scheduled_on(conn: &Connection) -> rusqlite::Result<()> {
             [],
         )?;
     }
+    Ok(())
+}
+
+fn ensure_owner_id(conn: &Connection) -> rusqlite::Result<()> {
+    let mut stmt = conn.prepare("PRAGMA table_info(tasks)")?;
+    let columns = stmt.query_map([], |row| row.get::<_, String>(1))?;
+    let has_column = columns
+        .filter_map(Result::ok)
+        .any(|name| name == "owner_id");
+    if !has_column {
+        conn.execute(
+            "ALTER TABLE tasks ADD COLUMN owner_id TEXT NOT NULL DEFAULT 'local-owner'",
+            [],
+        )?;
+    }
+    conn.execute(
+        "UPDATE tasks SET owner_id = 'local-owner' WHERE owner_id IS NULL OR owner_id = ''",
+        [],
+    )?;
     Ok(())
 }
 
@@ -114,13 +138,14 @@ struct SessionRow {
     ended_at: Option<String>,
 }
 
-fn load_tasks(conn: &Connection) -> AppResult<Vec<TaskRow>> {
+fn load_tasks(conn: &Connection, owner: &str) -> AppResult<Vec<TaskRow>> {
     let mut stmt = conn.prepare(
         "SELECT id, title, note, quadrant, done, created_at, completed_at, scheduled_on
          FROM tasks
+         WHERE owner_id = ?1
          ORDER BY done ASC, id DESC",
     )?;
-    let rows = stmt.query_map([], |row| {
+    let rows = stmt.query_map(params![owner], |row| {
         Ok(TaskRow {
             id: row.get(0)?,
             title: row.get(1)?,
@@ -135,11 +160,15 @@ fn load_tasks(conn: &Connection) -> AppResult<Vec<TaskRow>> {
     Ok(rows.collect::<Result<Vec<_>, _>>()?)
 }
 
-fn load_sessions(conn: &Connection) -> AppResult<Vec<SessionRow>> {
+fn load_sessions(conn: &Connection, owner: &str) -> AppResult<Vec<SessionRow>> {
     let mut stmt = conn.prepare(
-        "SELECT id, task_id, started_at, ended_at FROM sessions ORDER BY started_at ASC, id ASC",
+        "SELECT sessions.id, sessions.task_id, sessions.started_at, sessions.ended_at
+         FROM sessions
+         JOIN tasks ON tasks.id = sessions.task_id
+         WHERE tasks.owner_id = ?1
+         ORDER BY sessions.started_at ASC, sessions.id ASC",
     )?;
-    let rows = stmt.query_map([], |row| {
+    let rows = stmt.query_map(params![owner], |row| {
         Ok(SessionRow {
             id: row.get(0)?,
             task_id: row.get(1)?,
@@ -150,10 +179,10 @@ fn load_sessions(conn: &Connection) -> AppResult<Vec<SessionRow>> {
     Ok(rows.collect::<Result<Vec<_>, _>>()?)
 }
 
-fn require_task(conn: &Connection, id: i64) -> AppResult<TaskRow> {
+fn require_task(conn: &Connection, id: i64, owner: &str) -> AppResult<TaskRow> {
     conn.query_row(
-        "SELECT id, title, note, quadrant, done, created_at, completed_at, scheduled_on FROM tasks WHERE id = ?1",
-        params![id],
+        "SELECT id, title, note, quadrant, done, created_at, completed_at, scheduled_on FROM tasks WHERE id = ?1 AND owner_id = ?2",
+        params![id, owner],
         |row| {
             Ok(TaskRow {
                 id: row.get(0)?,
@@ -180,10 +209,12 @@ fn session_bounds(session: &SessionRow) -> Option<(DateTime<Utc>, Option<DateTim
     Some((start, end))
 }
 
-fn close_open_sessions(conn: &Connection, now: DateTime<Utc>) -> AppResult<()> {
+fn close_open_sessions(conn: &Connection, owner: &str, now: DateTime<Utc>) -> AppResult<()> {
     conn.execute(
-        "UPDATE sessions SET ended_at = ?1 WHERE ended_at IS NULL",
-        params![to_rfc3339(now)],
+        "UPDATE sessions SET ended_at = ?1
+         WHERE ended_at IS NULL
+           AND task_id IN (SELECT id FROM tasks WHERE owner_id = ?2)",
+        params![to_rfc3339(now), owner],
     )?;
     Ok(())
 }
@@ -248,11 +279,11 @@ fn task_view(task: TaskRow, sessions: &[&ParsedSession], now: DateTime<Utc>) -> 
     }
 }
 
-pub fn board(state: &AppState, tz_offset: i32) -> AppResult<BoardView> {
+pub fn board(state: &AppState, owner: &str, tz_offset: i32) -> AppResult<BoardView> {
     let conn = state.lock()?;
     let now = now_utc();
-    let tasks = load_tasks(&conn)?;
-    let sessions = parse_sessions(load_sessions(&conn)?);
+    let tasks = load_tasks(&conn, owner)?;
+    let sessions = parse_sessions(load_sessions(&conn, owner)?);
     let grouped = group_sessions(&sessions);
     let views: Vec<TaskView> = tasks
         .into_iter()
@@ -278,7 +309,12 @@ pub fn board(state: &AppState, tz_offset: i32) -> AppResult<BoardView> {
     })
 }
 
-pub fn create_task(state: &AppState, input: CreateTask, tz_offset: i32) -> AppResult<BoardView> {
+pub fn create_task(
+    state: &AppState,
+    owner: &str,
+    input: CreateTask,
+    tz_offset: i32,
+) -> AppResult<BoardView> {
     let title = validate_title(&input.title).map_err(AppError::BadRequest)?;
     let note = validate_note(input.note.as_deref().unwrap_or("")).map_err(AppError::BadRequest)?;
     let quadrant = validate_quadrant(input.quadrant).map_err(AppError::BadRequest)?;
@@ -294,22 +330,23 @@ pub fn create_task(state: &AppState, input: CreateTask, tz_offset: i32) -> AppRe
     let conn = state.lock()?;
     let now = to_rfc3339(now_utc());
     conn.execute(
-        "INSERT INTO tasks (title, note, quadrant, done, created_at, updated_at, scheduled_on)
-         VALUES (?1, ?2, ?3, 0, ?4, ?4, ?5)",
-        params![title, note, quadrant, now, scheduled_on],
+        "INSERT INTO tasks (title, note, quadrant, done, created_at, updated_at, scheduled_on, owner_id)
+         VALUES (?1, ?2, ?3, 0, ?4, ?4, ?5, ?6)",
+        params![title, note, quadrant, now, scheduled_on, owner],
     )?;
     drop(conn);
-    board(state, tz_offset)
+    board(state, owner, tz_offset)
 }
 
 pub fn update_task(
     state: &AppState,
+    owner: &str,
     id: i64,
     input: UpdateTask,
     tz_offset: i32,
 ) -> AppResult<BoardView> {
     let conn = state.lock()?;
-    let current = require_task(&conn, id)?;
+    let current = require_task(&conn, id, owner)?;
     let title = match input.title {
         Some(value) => validate_title(&value).map_err(AppError::BadRequest)?,
         None => current.title,
@@ -345,7 +382,7 @@ pub fn update_task(
     conn.execute(
         "UPDATE tasks
          SET title = ?1, note = ?2, quadrant = ?3, done = ?4, completed_at = ?5, updated_at = ?6, scheduled_on = ?7
-         WHERE id = ?8",
+         WHERE id = ?8 AND owner_id = ?9",
         params![
             title,
             note,
@@ -354,24 +391,28 @@ pub fn update_task(
             completed_at,
             now_text,
             scheduled_on,
-            id
+            id,
+            owner
         ],
     )?;
     drop(conn);
-    board(state, tz_offset)
+    board(state, owner, tz_offset)
 }
 
-pub fn delete_task(state: &AppState, id: i64, tz_offset: i32) -> AppResult<BoardView> {
+pub fn delete_task(state: &AppState, owner: &str, id: i64, tz_offset: i32) -> AppResult<BoardView> {
     let conn = state.lock()?;
-    require_task(&conn, id)?;
-    conn.execute("DELETE FROM tasks WHERE id = ?1", params![id])?;
+    require_task(&conn, id, owner)?;
+    conn.execute(
+        "DELETE FROM tasks WHERE id = ?1 AND owner_id = ?2",
+        params![id, owner],
+    )?;
     drop(conn);
-    board(state, tz_offset)
+    board(state, owner, tz_offset)
 }
 
-pub fn start_timer(state: &AppState, id: i64, tz_offset: i32) -> AppResult<BoardView> {
+pub fn start_timer(state: &AppState, owner: &str, id: i64, tz_offset: i32) -> AppResult<BoardView> {
     let conn = state.lock()?;
-    let task = require_task(&conn, id)?;
+    let task = require_task(&conn, id, owner)?;
     if task.done {
         return Err(AppError::BadRequest(
             "已完成的事项不能开始计时，请先恢复".into(),
@@ -379,42 +420,46 @@ pub fn start_timer(state: &AppState, id: i64, tz_offset: i32) -> AppResult<Board
     }
     let already_running: Option<i64> = conn
         .query_row(
-            "SELECT task_id FROM sessions WHERE ended_at IS NULL LIMIT 1",
-            [],
+            "SELECT sessions.task_id
+             FROM sessions
+             JOIN tasks ON tasks.id = sessions.task_id
+             WHERE sessions.ended_at IS NULL AND tasks.owner_id = ?1
+             LIMIT 1",
+            params![owner],
             |row| row.get(0),
         )
         .optional()?;
     if already_running == Some(id) {
         drop(conn);
-        return board(state, tz_offset);
+        return board(state, owner, tz_offset);
     }
     let now = now_utc();
-    close_open_sessions(&conn, now)?;
+    close_open_sessions(&conn, owner, now)?;
     conn.execute(
         "INSERT INTO sessions (task_id, started_at, ended_at) VALUES (?1, ?2, NULL)",
         params![id, to_rfc3339(now)],
     )?;
     drop(conn);
-    board(state, tz_offset)
+    board(state, owner, tz_offset)
 }
 
-pub fn stop_timer(state: &AppState, id: i64, tz_offset: i32) -> AppResult<BoardView> {
+pub fn stop_timer(state: &AppState, owner: &str, id: i64, tz_offset: i32) -> AppResult<BoardView> {
     let conn = state.lock()?;
-    require_task(&conn, id)?;
+    require_task(&conn, id, owner)?;
     let now = to_rfc3339(now_utc());
     conn.execute(
         "UPDATE sessions SET ended_at = ?1 WHERE task_id = ?2 AND ended_at IS NULL",
         params![now, id],
     )?;
     drop(conn);
-    board(state, tz_offset)
+    board(state, owner, tz_offset)
 }
 
-pub fn list_sessions(state: &AppState, id: i64) -> AppResult<Vec<SessionView>> {
+pub fn list_sessions(state: &AppState, owner: &str, id: i64) -> AppResult<Vec<SessionView>> {
     let conn = state.lock()?;
-    require_task(&conn, id)?;
+    require_task(&conn, id, owner)?;
     let now = now_utc();
-    let sessions = load_sessions(&conn)?;
+    let sessions = load_sessions(&conn, owner)?;
     Ok(sessions
         .into_iter()
         .filter(|session| session.task_id == id)
@@ -457,13 +502,13 @@ fn range_start(
     }
 }
 
-pub fn stats(state: &AppState, range: &str, tz_offset: i32) -> AppResult<StatsView> {
+pub fn stats(state: &AppState, owner: &str, range: &str, tz_offset: i32) -> AppResult<StatsView> {
     let conn = state.lock()?;
     let now = now_utc();
     let offset = clamp_offset(tz_offset);
     let (range_name, window_start) = range_start(range, now, offset)?;
-    let tasks = load_tasks(&conn)?;
-    let sessions = parse_sessions(load_sessions(&conn)?);
+    let tasks = load_tasks(&conn, owner)?;
+    let sessions = parse_sessions(load_sessions(&conn, owner)?);
     let grouped = group_sessions(&sessions);
 
     let mut by_quadrant = (1..=4)
@@ -578,6 +623,7 @@ mod tests {
         let state = state();
         create_task(
             &state,
+            "owner-a",
             CreateTask {
                 title: "写方案".into(),
                 note: None,
@@ -587,18 +633,18 @@ mod tests {
             480,
         )
         .unwrap();
-        let id = board(&state, 480).unwrap().tasks[0].id;
-        start_timer(&state, id, 480).unwrap();
+        let id = board(&state, "owner-a", 480).unwrap().tasks[0].id;
+        start_timer(&state, "owner-a", id, 480).unwrap();
         std::thread::sleep(std::time::Duration::from_millis(1100));
-        stop_timer(&state, id, 480).unwrap();
-        start_timer(&state, id, 480).unwrap();
+        stop_timer(&state, "owner-a", id, 480).unwrap();
+        start_timer(&state, "owner-a", id, 480).unwrap();
         std::thread::sleep(std::time::Duration::from_millis(1100));
-        let board = stop_timer(&state, id, 480).unwrap();
+        let board = stop_timer(&state, "owner-a", id, 480).unwrap();
         let task = &board.tasks[0];
         assert_eq!(task.session_count, 2);
         assert!(task.total_seconds >= 2);
         assert!(!task.running);
-        let sessions = list_sessions(&state, id).unwrap();
+        let sessions = list_sessions(&state, "owner-a", id).unwrap();
         assert_eq!(sessions.len(), 2);
         assert!(sessions.iter().all(|session| !session.running));
     }
@@ -608,6 +654,7 @@ mod tests {
         let state = state();
         create_task(
             &state,
+            "owner-a",
             CreateTask {
                 title: "事项甲".into(),
                 note: None,
@@ -619,6 +666,7 @@ mod tests {
         .unwrap();
         create_task(
             &state,
+            "owner-a",
             CreateTask {
                 title: "事项乙".into(),
                 note: None,
@@ -628,14 +676,36 @@ mod tests {
             480,
         )
         .unwrap();
-        let tasks = board(&state, 480).unwrap().tasks;
+        let tasks = board(&state, "owner-a", 480).unwrap().tasks;
         let first = tasks.iter().find(|task| task.title == "事项甲").unwrap().id;
         let second = tasks.iter().find(|task| task.title == "事项乙").unwrap().id;
-        start_timer(&state, first, 480).unwrap();
-        let board = start_timer(&state, second, 480).unwrap();
+        start_timer(&state, "owner-a", first, 480).unwrap();
+        let board = start_timer(&state, "owner-a", second, 480).unwrap();
         assert_eq!(board.active_task_id, Some(second));
         let first_task = board.tasks.iter().find(|task| task.id == first).unwrap();
         assert!(!first_task.running);
         assert_eq!(first_task.session_count, 1);
+    }
+
+    #[test]
+    fn owners_cannot_see_or_change_each_others_tasks() {
+        let state = state();
+        create_task(
+            &state,
+            "owner-a",
+            CreateTask {
+                title: "甲的事项".into(),
+                note: None,
+                quadrant: 1,
+                scheduled_on: None,
+            },
+            480,
+        )
+        .unwrap();
+        let id = board(&state, "owner-a", 480).unwrap().tasks[0].id;
+        assert!(board(&state, "owner-b", 480).unwrap().tasks.is_empty());
+        assert!(delete_task(&state, "owner-b", id, 480).is_err());
+        assert!(start_timer(&state, "owner-b", id, 480).is_err());
+        assert_eq!(board(&state, "owner-a", 480).unwrap().tasks.len(), 1);
     }
 }
