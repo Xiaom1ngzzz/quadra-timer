@@ -21,6 +21,12 @@ cargo run
 
 浏览器打开应用后即可使用。数据默认写在 `data/quadrant.db`。
 
+电脑端样式在 `static/desktop.css`，手机端样式在 `static/mobile.css`。编译时只会打包其中一份：Linux 桌面包使用 `--features desktop`，安卓包使用 `--features mobile`。不指定时按目标系统自动选择。在电脑上预览手机端样式：
+
+```bash
+cargo run --features mobile
+```
+
 常用环境变量：
 
 - `PORT`：监听端口，默认 `47821`

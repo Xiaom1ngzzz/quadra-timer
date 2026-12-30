@@ -43,7 +43,7 @@
         </ul>
         <form class="list-add" id="list-add">
           <input id="list-title" maxlength="80" placeholder="添加一项待办" />
-          <input id="list-date" type="date" />
+          <button type="button" id="list-date" class="date-field" aria-haspopup="dialog" aria-expanded="false"></button>
           <div class="quadrant-picks" id="list-quadrant" role="radiogroup" aria-label="象限">
             <button type="button" class="pick q1 is-active" data-quadrant="1" title="重要且紧急" aria-label="重要且紧急"></button>
             <button type="button" class="pick q2" data-quadrant="2" title="重要不紧急" aria-label="重要不紧急"></button>
@@ -87,10 +87,10 @@
           备注
           <textarea id="edit-note" maxlength="500" rows="3"></textarea>
         </label>
-        <label>
-          安排日期
-          <input id="edit-date" type="date" />
-        </label>
+        <div class="field">
+          <span id="edit-date-label">安排日期</span>
+          <button type="button" id="edit-date" class="date-field" data-clearable aria-haspopup="dialog" aria-expanded="false"></button>
+        </div>
         <label>
           象限
           <select id="edit-quadrant">

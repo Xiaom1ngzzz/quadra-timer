@@ -9,7 +9,7 @@ OUT="$ROOT/dist/quadrant-focus_${VERSION}_${ARCH}.deb"
 
 cd "$ROOT"
 python3 packaging/make-icons.py
-cargo build --release
+cargo build --release --features desktop
 TARGET_DIR="$(cargo metadata --format-version 1 --no-deps | python3 -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])')"
 
 rm -rf "$STAGE"

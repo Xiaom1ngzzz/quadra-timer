@@ -12,7 +12,28 @@ use crate::identity::owner_from_headers;
 use crate::models::{CreateTask, StatsQuery, UpdateTask};
 
 const INDEX_HTML: &str = include_str!("../static/index.html");
-const STYLES_CSS: &str = include_str!("../static/styles.css");
+
+#[cfg(all(feature = "desktop", feature = "mobile"))]
+compile_error!("features `desktop` and `mobile` cannot be enabled together");
+
+// Only the selected stylesheet is compiled into the binary.
+#[cfg(any(
+    feature = "mobile",
+    all(
+        not(feature = "desktop"),
+        any(target_os = "android", target_os = "ios")
+    )
+))]
+const STYLES_CSS: &str = include_str!("../static/mobile.css");
+#[cfg(not(any(
+    feature = "mobile",
+    all(
+        not(feature = "desktop"),
+        any(target_os = "android", target_os = "ios")
+    )
+)))]
+const STYLES_CSS: &str = include_str!("../static/desktop.css");
+
 const APP_JS: &str = include_str!("../static/app.js");
 
 #[derive(Debug, Deserialize)]

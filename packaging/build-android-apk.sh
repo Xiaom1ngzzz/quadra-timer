@@ -22,7 +22,7 @@ export AR_aarch64_linux_android="$TOOLCHAIN/llvm-ar"
 cd "$ROOT"
 python3 packaging/make-icons.py
 rustup target add aarch64-linux-android >/dev/null
-cargo build --release --target aarch64-linux-android
+cargo build --release --target aarch64-linux-android --features mobile
 TARGET_DIR="$(cargo metadata --format-version 1 --no-deps | python3 -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])')"
 
 rm -rf "$WORK"

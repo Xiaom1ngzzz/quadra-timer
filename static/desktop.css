@@ -1,4 +1,6 @@
+/* 电脑端样式：打包时通过 --features desktop 选择 */
 :root {
+  --ui-platform: desktop;
   --paper: #f3efe6;
   --card: #fbf8f2;
   --ink: #1d1914;
@@ -194,8 +196,7 @@ h1 {
   margin-bottom: 18px;
 }
 
-.list-add input,
-#edit-date {
+.list-add input {
   border: 1px solid var(--line);
   background: #fff;
   border-radius: 12px;
@@ -496,7 +497,8 @@ dialog::backdrop {
   gap: 12px;
 }
 
-#editor label {
+#editor label,
+#editor .field {
   display: grid;
   gap: 6px;
   color: var(--muted);
@@ -521,6 +523,279 @@ dialog::backdrop {
 
 #session-list li {
   margin: 6px 0;
+}
+
+/* 日期选择 */
+.date-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--ink);
+  border-radius: 12px;
+  padding: 10px 12px;
+  cursor: pointer;
+  text-align: left;
+  white-space: nowrap;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.date-field[aria-expanded="true"] {
+  border-color: var(--q2);
+  box-shadow: 0 0 0 3px rgba(31, 111, 98, 0.14);
+}
+
+.date-field-icon {
+  flex-shrink: 0;
+  color: var(--q2);
+}
+
+.date-field-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+
+.date-field.is-empty .date-field-text {
+  color: var(--muted);
+}
+
+.date-field-tag {
+  flex-shrink: 0;
+  margin-left: auto;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(31, 111, 98, 0.1);
+  color: var(--q2);
+  font-size: 12px;
+}
+
+#editor .date-field {
+  width: 100%;
+}
+
+.date-layer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 100;
+}
+
+.date-layer[hidden],
+.date-link[hidden] {
+  display: none;
+}
+
+.date-panel {
+  background: var(--card);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.date-panel button {
+  border: 0;
+  margin: 0;
+  cursor: pointer;
+  color: var(--ink);
+  background: transparent;
+}
+
+.date-panel:focus,
+.date-panel button:focus {
+  outline: none;
+}
+
+.date-panel button:focus-visible {
+  outline: 2px solid var(--q2);
+  outline-offset: 1px;
+}
+
+.date-field:focus-visible {
+  outline: 2px solid var(--q2);
+  outline-offset: 1px;
+}
+
+.date-shortcuts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.date-panel .date-shortcut {
+  border: 1px solid var(--line);
+  background: #fff;
+  border-radius: 999px;
+  padding: 6px 0;
+  font-size: 13px;
+}
+
+.date-head {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-bottom: 8px;
+}
+
+.date-title {
+  flex: 1;
+  text-align: center;
+  font-family: var(--serif);
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.date-panel .date-nav {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 10px;
+  color: var(--muted);
+  font-size: 20px;
+  line-height: 1;
+}
+
+.date-week,
+.date-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 2px;
+  text-align: center;
+}
+
+.date-week {
+  margin-bottom: 4px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 24px;
+}
+
+.date-panel .date-day {
+  position: relative;
+  padding: 0;
+  border-radius: 10px;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.date-panel .date-day.is-weekend {
+  color: var(--q1);
+}
+
+.date-panel .date-day.is-outside {
+  color: #b5ab9c;
+}
+
+.date-panel .date-day.is-today {
+  color: var(--q2);
+  font-weight: 700;
+  box-shadow: inset 0 0 0 1.5px var(--q2);
+}
+
+.date-panel .date-day.is-selected {
+  background: var(--ink);
+  color: #fbf8f2;
+  font-weight: 600;
+  box-shadow: none;
+}
+
+.date-foot {
+  display: flex;
+  align-items: center;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.date-panel .date-link {
+  padding: 6px 10px;
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.date-panel .date-link[data-date-action="clear"] {
+  color: var(--q1);
+}
+
+.date-panel .date-link[data-date-action="close"] {
+  margin-left: auto;
+  color: var(--ink);
+}
+
+#list-title,
+#list-date {
+  height: 44px;
+}
+
+#list-date {
+  min-width: 176px;
+}
+
+#editor .date-field {
+  height: 44px;
+}
+
+#editor .date-field-tag {
+  margin-left: 0;
+}
+
+.date-layer {
+  --date-picker-mode: popover;
+  pointer-events: none;
+}
+
+.date-panel {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 304px;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 24px);
+  overflow-y: auto;
+  padding: 14px;
+  border-radius: 18px;
+  box-shadow: 0 18px 44px rgba(48, 36, 18, 0.18), 0 2px 6px rgba(48, 36, 18, 0.08);
+  pointer-events: auto;
+  animation: date-pop 0.14s ease-out;
+}
+
+@keyframes date-pop {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: none; }
+}
+
+.date-panel .date-day {
+  height: 36px;
+}
+
+.date-field:hover {
+  border-color: #c9bca6;
+}
+
+.date-field[aria-expanded="true"]:hover {
+  border-color: var(--q2);
+}
+
+.date-panel .date-shortcut:hover {
+  border-color: var(--q2);
+  color: var(--q2);
+}
+
+.date-panel .date-nav:hover,
+.date-panel .date-link:hover,
+.date-panel .date-day:hover {
+  background: #efe7da;
+}
+
+.date-panel .date-day.is-selected:hover {
+  background: #3a332b;
 }
 
 @media (max-width: 860px) {
@@ -555,297 +830,4 @@ dialog::backdrop {
   .rank-row + .rank-row span { margin-top: 10px; }
   .rank-row .track { grid-column: 1; }
   .rank-row strong { grid-column: 2; }
-}
-
-@media (max-width: 640px) {
-  body {
-    font-size: 15px;
-    -webkit-tap-highlight-color: transparent;
-  }
-
-  .shell {
-    width: calc(100% - 24px);
-    padding: 14px 0 28px;
-  }
-
-  .topbar {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    align-items: center;
-    gap: 12px 10px;
-    margin-bottom: 12px;
-  }
-
-  .eyebrow {
-    display: none;
-  }
-
-  h1 {
-    font-size: 26px;
-    line-height: 1.2;
-    white-space: nowrap;
-  }
-
-  .topbar-actions {
-    display: contents;
-  }
-
-  .today-total {
-    font-size: 13px;
-    text-align: right;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .tabs {
-    grid-column: 1 / -1;
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 4px;
-    padding: 4px;
-    background: var(--card);
-    border: 1px solid var(--line);
-    border-radius: 14px;
-  }
-
-  .tab {
-    border: 0;
-    border-radius: 10px;
-    background: transparent;
-    padding: 8px 0;
-    min-height: 38px;
-  }
-
-  .tab.is-active {
-    background: var(--ink);
-  }
-
-  .toolbar {
-    margin-bottom: 10px;
-    flex-wrap: wrap;
-  }
-
-  .toggle {
-    font-size: 14px;
-    white-space: nowrap;
-    min-height: 32px;
-  }
-
-  .toggle input {
-    width: 18px;
-    height: 18px;
-    margin: 0;
-    accent-color: var(--ink);
-  }
-
-  .seed-btn {
-    padding: 6px 12px;
-    font-size: 13px;
-  }
-
-  .legend {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 6px 12px;
-    margin-bottom: 12px;
-    font-size: 12px;
-  }
-
-  .legend li {
-    white-space: nowrap;
-  }
-
-  .swatch {
-    width: 10px;
-    height: 10px;
-  }
-
-  .list-add {
-    grid-template-columns: minmax(0, 1fr) auto auto;
-    grid-template-areas:
-      "title title add"
-      "date picks picks";
-    gap: 10px;
-    padding: 12px;
-    margin-bottom: 16px;
-    background: var(--card);
-    border: 1px solid var(--line);
-    border-radius: 16px;
-  }
-
-  #list-title { grid-area: title; }
-  #list-date { grid-area: date; }
-  #list-quadrant { grid-area: picks; }
-  .list-add .primary {
-    grid-area: add;
-    align-self: stretch;
-    padding: 8px 18px;
-  }
-
-  .list-add input,
-  .add-form input,
-  #editor input,
-  #editor textarea,
-  #editor select {
-    min-width: 0;
-    min-height: 42px;
-    padding: 8px 10px;
-    font-size: 16px;
-  }
-
-  .list-add input {
-    width: 100%;
-  }
-
-  #list-date {
-    font-size: 14px;
-    padding: 8px;
-  }
-
-  .quadrant-picks {
-    justify-self: end;
-    gap: 10px;
-    padding: 0 4px;
-  }
-
-  .pick {
-    position: relative;
-    width: 22px;
-    height: 22px;
-  }
-
-  .pick::after {
-    content: "";
-    position: absolute;
-    top: -10px;
-    bottom: -10px;
-    left: -5px;
-    right: -5px;
-  }
-
-  .task {
-    padding: 12px;
-  }
-
-  .task-title {
-    align-items: baseline;
-  }
-
-  .task-title strong {
-    line-height: 1.4;
-  }
-
-  .timer {
-    flex-shrink: 0;
-    font-size: 14px;
-  }
-
-  .task-actions {
-    display: grid;
-    grid-template-columns: 1.6fr 1fr 1fr 1fr;
-    gap: 6px;
-  }
-
-  .task-actions button {
-    min-width: 0;
-    min-height: 36px;
-    padding: 6px 2px;
-    font-size: 13px;
-  }
-
-  .board {
-    gap: 12px;
-  }
-
-  .quadrant {
-    min-height: 0;
-    padding: 12px;
-    border-radius: 16px;
-  }
-
-  .quadrant h2 {
-    font-size: 16px;
-    margin-bottom: 2px;
-  }
-
-  .range-tabs {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 6px;
-    margin-bottom: 12px;
-  }
-
-  .chip {
-    padding: 7px 0;
-    font-size: 14px;
-  }
-
-  .stats {
-    gap: 12px;
-  }
-
-  .stat-grid {
-    gap: 10px;
-  }
-
-  .stat-card,
-  .panel {
-    padding: 12px;
-    border-radius: 16px;
-  }
-
-  .stat-card strong {
-    margin-top: 4px;
-    font-size: 20px;
-    overflow-wrap: normal;
-    word-break: keep-all;
-  }
-
-  .bars,
-  .days,
-  .rank {
-    font-size: 13px;
-    column-gap: 8px;
-  }
-
-  .bars,
-  .days {
-    grid-template-columns: 6.2em minmax(0, 1fr) max-content;
-  }
-
-  dialog {
-    width: 100%;
-    max-width: 100%;
-    max-height: 90vh;
-    margin: auto 0 0;
-    padding: 18px 16px 24px;
-    border-radius: 20px 20px 0 0;
-    border-bottom: 0;
-    overflow-y: auto;
-  }
-
-  #editor-title {
-    margin: 0;
-    font-size: 18px;
-  }
-
-  #editor label {
-    font-size: 14px;
-  }
-
-  #editor input,
-  #editor textarea,
-  #editor select {
-    color: var(--ink);
-  }
-
-  .dialog-actions button {
-    flex: 1;
-    min-height: 42px;
-  }
-
-  #session-list {
-    font-size: 13px;
-  }
 }

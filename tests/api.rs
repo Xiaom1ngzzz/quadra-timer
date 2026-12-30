@@ -104,6 +104,25 @@ async fn homepage_embeds_board_without_waiting_on_extra_requests() {
 }
 
 #[tokio::test]
+async fn homepage_embeds_only_the_selected_stylesheet() {
+    let response = test_app()
+        .oneshot(Request::builder().uri("/").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    let html = String::from_utf8(bytes.to_vec()).unwrap();
+    let mobile = cfg!(any(
+        feature = "mobile",
+        all(
+            not(feature = "desktop"),
+            any(target_os = "android", target_os = "ios")
+        )
+    ));
+    assert_eq!(html.contains("--ui-platform: mobile;"), mobile);
+    assert_eq!(html.contains("--ui-platform: desktop;"), !mobile);
+}
+
+#[tokio::test]
 async fn rejects_cross_site_writes() {
     let app = test_app();
     let response = app

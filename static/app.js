@@ -66,14 +66,18 @@ function withTz(path) {
   return `${path}${join}tz_offset=${tzOffset()}`;
 }
 
+function toDateString(date) {
+  const year = String(date.getFullYear()).padStart(4, "0");
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
 function localDateString(offsetDays = 0) {
   const date = new Date();
   date.setHours(12, 0, 0, 0);
   date.setDate(date.getDate() + offsetDays);
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
+  return toDateString(date);
 }
 
 function formatDuration(totalSeconds) {
@@ -247,7 +251,7 @@ function render() {
   document.querySelectorAll(".seed-btn").forEach((button) => {
     button.hidden = state.board.tasks.length > 0;
   });
-  if (!els.listDate.value) els.listDate.value = localDateString(0);
+  setDateValue(els.listDate, getDateValue(els.listDate) || localDateString(0));
   if (state.view === "list") renderList();
   if (state.view === "board") renderBoard();
   if (state.view === "stats") renderStats();
@@ -429,7 +433,7 @@ async function openEditor(task) {
   state.editingId = task.id;
   els.editTitle.value = task.title;
   els.editNote.value = task.note;
-  els.editDate.value = task.scheduled_on || "";
+  setDateValue(els.editDate, task.scheduled_on || "");
   els.editQuadrant.value = String(task.quadrant);
   els.sessionList.innerHTML = "";
   els.sessionEmpty.hidden = false;
@@ -538,11 +542,11 @@ els.listAdd.addEventListener("submit", async (event) => {
     body: JSON.stringify({
       title,
       quadrant: state.listQuadrant,
-      scheduled_on: els.listDate.value || "",
+      scheduled_on: getDateValue(els.listDate),
     }),
   });
   els.listTitle.value = "";
-  els.listDate.value = localDateString(0);
+  setDateValue(els.listDate, localDateString(0));
 });
 
 els.board.addEventListener("submit", async (event) => {
@@ -579,12 +583,291 @@ els.editorForm.addEventListener("submit", async (event) => {
       title: els.editTitle.value,
       note: els.editNote.value,
       quadrant: Number(els.editQuadrant.value),
-      scheduled_on: els.editDate.value || "",
+      scheduled_on: getDateValue(els.editDate),
     }),
   });
   els.editor.close();
 });
 
-els.listDate.value = localDateString(0);
+const WEEKDAYS = ["一", "二", "三", "四", "五", "六", "日"];
+const CALENDAR_ICON = `<svg class="date-field-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>`;
+
+const datePicker = {
+  field: null,
+  cursor: null,
+  layer: null,
+  panel: null,
+  title: null,
+  grid: null,
+  clear: null,
+};
+
+function parseDate(value) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value || "");
+  if (!match) return null;
+  return makeDate(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+}
+
+function makeDate(year, month, day) {
+  const date = new Date(2000, 0, 1, 12);
+  date.setFullYear(year, month, day);
+  return date;
+}
+
+function addDays(date, days) {
+  return makeDate(date.getFullYear(), date.getMonth(), date.getDate() + days);
+}
+
+function addMonths(date, months) {
+  const first = makeDate(date.getFullYear(), date.getMonth() + months, 1);
+  const lastDay = makeDate(first.getFullYear(), first.getMonth() + 1, 0).getDate();
+  return makeDate(first.getFullYear(), first.getMonth(), Math.min(date.getDate(), lastDay));
+}
+
+function weekdayIndex(date) {
+  return (date.getDay() + 6) % 7;
+}
+
+function getDateValue(field) {
+  return field.dataset.value || "";
+}
+
+function setDateValue(field, value) {
+  const date = parseDate(value);
+  field.dataset.value = date ? value : "";
+  field.classList.toggle("is-empty", !date);
+
+  let text = "未安排";
+  let tag = "";
+  if (date) {
+    const year = date.getFullYear() === new Date().getFullYear() ? "" : `${date.getFullYear()}年`;
+    text = `${year}${date.getMonth() + 1}月${date.getDate()}日`;
+    const relative = {
+      [localDateString(-1)]: "昨天",
+      [localDateString(0)]: "今天",
+      [localDateString(1)]: "明天",
+    };
+    tag = relative[value] || (year ? "" : `周${WEEKDAYS[weekdayIndex(date)]}`);
+  }
+  field.innerHTML = `${CALENDAR_ICON}<span class="date-field-text">${text}</span>${
+    tag ? `<span class="date-field-tag">${tag}</span>` : ""
+  }`;
+  field.setAttribute("aria-label", `安排日期：${date ? value : "未安排"}`);
+}
+
+function buildDatePicker() {
+  const layer = document.createElement("div");
+  layer.className = "date-layer";
+  layer.hidden = true;
+  layer.innerHTML = `
+    <div class="date-panel" role="dialog" aria-label="选择日期" tabindex="-1">
+      <div class="date-shortcuts">
+        <button type="button" class="date-shortcut" data-shortcut="today">今天</button>
+        <button type="button" class="date-shortcut" data-shortcut="tomorrow">明天</button>
+        <button type="button" class="date-shortcut" data-shortcut="next-week">下周一</button>
+      </div>
+      <div class="date-head">
+        <button type="button" class="date-nav" data-shift="-12" aria-label="上一年">«</button>
+        <button type="button" class="date-nav" data-shift="-1" aria-label="上个月">‹</button>
+        <strong class="date-title" aria-live="polite"></strong>
+        <button type="button" class="date-nav" data-shift="1" aria-label="下个月">›</button>
+        <button type="button" class="date-nav" data-shift="12" aria-label="下一年">»</button>
+      </div>
+      <div class="date-week" aria-hidden="true">${WEEKDAYS.map((day) => `<span>${day}</span>`).join("")}</div>
+      <div class="date-grid"></div>
+      <div class="date-foot">
+        <button type="button" class="date-link" data-date-action="clear">清除日期</button>
+        <button type="button" class="date-link" data-date-action="close">关闭</button>
+      </div>
+    </div>`;
+
+  datePicker.layer = layer;
+  datePicker.panel = layer.querySelector(".date-panel");
+  datePicker.title = layer.querySelector(".date-title");
+  datePicker.grid = layer.querySelector(".date-grid");
+  datePicker.clear = layer.querySelector('[data-date-action="clear"]');
+  layer.addEventListener("click", handleDatePickerClick);
+  layer.addEventListener("keydown", handleDatePickerKey);
+  document.body.appendChild(layer);
+}
+
+function renderDatePicker() {
+  const cursor = datePicker.cursor;
+  const cursorValue = toDateString(cursor);
+  const selected = getDateValue(datePicker.field);
+  const today = localDateString(0);
+  const first = makeDate(cursor.getFullYear(), cursor.getMonth(), 1);
+  const start = addDays(first, -weekdayIndex(first));
+
+  datePicker.title.textContent = `${cursor.getFullYear()}年${cursor.getMonth() + 1}月`;
+  datePicker.clear.hidden = !datePicker.field.hasAttribute("data-clearable") || !selected;
+
+  let cells = "";
+  for (let i = 0; i < 42; i += 1) {
+    const date = addDays(start, i);
+    const value = toDateString(date);
+    const classes = ["date-day"];
+    if (date.getMonth() !== cursor.getMonth()) classes.push("is-outside");
+    if (weekdayIndex(date) >= 5) classes.push("is-weekend");
+    if (value === today) classes.push("is-today");
+    if (value === selected) classes.push("is-selected");
+    cells += `<button type="button" class="${classes.join(" ")}" data-date="${value}" tabindex="${
+      value === cursorValue ? 0 : -1
+    }" aria-label="${value}" aria-pressed="${value === selected}"${
+      value === today ? ' aria-current="date"' : ""
+    }>${date.getDate()}</button>`;
+  }
+  datePicker.grid.innerHTML = cells;
+}
+
+function focusDateCursor() {
+  const cell = datePicker.grid.querySelector('[tabindex="0"]');
+  if (cell) cell.focus({ preventScroll: true });
+}
+
+function positionDatePicker() {
+  if (!datePicker.field) return;
+  const { layer, panel, field } = datePicker;
+  panel.style.left = "";
+  panel.style.top = "";
+  // The stylesheet decides whether the picker is an anchored popover or a bottom sheet.
+  if (getComputedStyle(layer).getPropertyValue("--date-picker-mode").trim() !== "popover") return;
+
+  const gap = 6;
+  const margin = 12;
+  const rect = field.getBoundingClientRect();
+  const width = panel.offsetWidth;
+  const height = panel.offsetHeight;
+  const viewWidth = document.documentElement.clientWidth;
+  const viewHeight = document.documentElement.clientHeight;
+
+  const left = Math.min(rect.left, viewWidth - width - margin);
+  let top = rect.bottom + gap;
+  if (top + height > viewHeight - margin) {
+    const above = rect.top - gap - height;
+    top = above >= margin ? above : viewHeight - height - margin;
+  }
+  panel.style.left = `${Math.max(margin, left)}px`;
+  panel.style.top = `${Math.max(margin, top)}px`;
+}
+
+function openDatePicker(field, viaKeyboard) {
+  closeDatePicker(false);
+  datePicker.field = field;
+  datePicker.cursor = parseDate(getDateValue(field)) || parseDate(localDateString(0));
+  // A modal dialog sits in the top layer, so the picker has to live inside it.
+  const host = field.closest("dialog") || document.body;
+  if (datePicker.layer.parentNode !== host) host.appendChild(datePicker.layer);
+  renderDatePicker();
+  datePicker.layer.hidden = false;
+  field.setAttribute("aria-expanded", "true");
+  positionDatePicker();
+  if (viaKeyboard) focusDateCursor();
+  else datePicker.panel.focus({ preventScroll: true });
+}
+
+function closeDatePicker(restoreFocus) {
+  const field = datePicker.field;
+  if (!field) return;
+  datePicker.field = null;
+  datePicker.layer.hidden = true;
+  field.setAttribute("aria-expanded", "false");
+  if (restoreFocus) field.focus({ preventScroll: true });
+}
+
+function chooseDate(value) {
+  setDateValue(datePicker.field, value);
+  closeDatePicker(true);
+}
+
+function handleDatePickerClick(event) {
+  if (!datePicker.field) return;
+  const button = event.target.closest("button");
+  if (!button) return;
+  const { date, shift, shortcut, dateAction } = button.dataset;
+  if (date) {
+    chooseDate(date);
+  } else if (shift) {
+    datePicker.cursor = addMonths(datePicker.cursor, Number(shift));
+    renderDatePicker();
+  } else if (shortcut) {
+    const today = parseDate(localDateString(0));
+    const offsets = { today: 0, tomorrow: 1, "next-week": 7 - weekdayIndex(today) };
+    chooseDate(localDateString(offsets[shortcut]));
+  } else if (dateAction === "clear") {
+    chooseDate("");
+  } else if (dateAction === "close") {
+    closeDatePicker(true);
+  }
+}
+
+function handleDatePickerKey(event) {
+  if (!datePicker.field) return;
+  if (!event.target.dataset.date && event.target !== datePicker.panel) return;
+  const cursor = datePicker.cursor;
+  const moves = {
+    ArrowLeft: () => addDays(cursor, -1),
+    ArrowRight: () => addDays(cursor, 1),
+    ArrowUp: () => addDays(cursor, -7),
+    ArrowDown: () => addDays(cursor, 7),
+    PageUp: () => addMonths(cursor, -1),
+    PageDown: () => addMonths(cursor, 1),
+  };
+  if (!moves[event.key]) return;
+  event.preventDefault();
+  datePicker.cursor = moves[event.key]();
+  renderDatePicker();
+  focusDateCursor();
+}
+
+buildDatePicker();
+
+[els.listDate, els.editDate].forEach((field) => {
+  field.addEventListener("click", (event) => {
+    if (datePicker.field === field) closeDatePicker(true);
+    else openDatePicker(field, event.detail === 0);
+  });
+});
+
+// Capture phase runs before the grid re-renders and detaches the clicked cell.
+document.addEventListener(
+  "click",
+  (event) => {
+    if (!datePicker.field) return;
+    if (datePicker.panel.contains(event.target) || datePicker.field.contains(event.target)) return;
+    closeDatePicker(false);
+  },
+  true
+);
+
+document.addEventListener(
+  "keydown",
+  (event) => {
+    if (!datePicker.field || (event.key !== "Escape" && event.key !== "Esc")) return;
+    event.preventDefault();
+    event.stopPropagation();
+    closeDatePicker(true);
+  },
+  true
+);
+
+document.addEventListener("focusin", (event) => {
+  if (!datePicker.field) return;
+  if (datePicker.panel.contains(event.target) || datePicker.field.contains(event.target)) return;
+  if (event.target === els.editor) return;
+  closeDatePicker(false);
+});
+
+els.editor.addEventListener("cancel", (event) => {
+  if (!datePicker.field) return;
+  event.preventDefault();
+  closeDatePicker(true);
+});
+els.editor.addEventListener("close", () => closeDatePicker(false));
+window.addEventListener("resize", positionDatePicker);
+window.addEventListener("scroll", positionDatePicker, true);
+
+setDateValue(els.listDate, localDateString(0));
+setDateValue(els.editDate, "");
 setInterval(tick, 250);
 loadBoard();
