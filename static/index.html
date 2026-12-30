@@ -43,7 +43,9 @@
         </ul>
         <form class="list-add" id="list-add">
           <input id="list-title" maxlength="80" placeholder="添加一项待办" />
-          <button type="button" id="list-date" class="date-field" aria-haspopup="dialog" aria-expanded="false"></button>
+          <div class="date-anchor" id="list-date-anchor">
+            <button type="button" id="list-date" class="date-field" aria-haspopup="dialog" aria-expanded="false"></button>
+          </div>
           <div class="quadrant-picks" id="list-quadrant" role="radiogroup" aria-label="象限">
             <button type="button" class="pick q1 is-active" data-quadrant="1" title="重要且紧急" aria-label="重要且紧急"></button>
             <button type="button" class="pick q2" data-quadrant="2" title="重要不紧急" aria-label="重要不紧急"></button>
@@ -77,39 +79,43 @@
     </div>
 
     <dialog id="editor">
-      <form method="dialog" id="editor-form">
-        <h2 id="editor-title">编辑事项</h2>
-        <label>
-          名称
-          <input id="edit-title" maxlength="80" required />
-        </label>
-        <label>
-          备注
-          <textarea id="edit-note" maxlength="500" rows="3"></textarea>
-        </label>
-        <div class="field">
-          <span id="edit-date-label">安排日期</span>
-          <button type="button" id="edit-date" class="date-field" data-clearable aria-haspopup="dialog" aria-expanded="false"></button>
-        </div>
-        <label>
-          象限
-          <select id="edit-quadrant">
-            <option value="1">重要且紧急</option>
-            <option value="2">重要不紧急</option>
-            <option value="3">紧急不重要</option>
-            <option value="4">不重要不紧急</option>
-          </select>
-        </label>
-        <div class="dialog-actions">
-          <button type="submit" value="cancel" class="ghost">取消</button>
-          <button type="submit" value="save" class="primary">保存</button>
-        </div>
-      </form>
-      <section class="sessions">
-        <h3>计时记录</h3>
-        <p class="muted" id="session-empty">还没有计时段。开始一次专注后，这里会留下每一段。</p>
-        <ol id="session-list"></ol>
-      </section>
+      <div class="editor-card">
+        <form method="dialog" id="editor-form">
+          <h2 id="editor-title">编辑事项</h2>
+          <label>
+            名称
+            <input id="edit-title" maxlength="80" required />
+          </label>
+          <label>
+            备注
+            <textarea id="edit-note" maxlength="500" rows="3"></textarea>
+          </label>
+          <div class="field">
+            <span id="edit-date-label">安排日期</span>
+            <div class="date-anchor">
+              <button type="button" id="edit-date" class="date-field" data-clearable aria-haspopup="dialog" aria-expanded="false"></button>
+            </div>
+          </div>
+          <label>
+            象限
+            <select id="edit-quadrant">
+              <option value="1">重要且紧急</option>
+              <option value="2">重要不紧急</option>
+              <option value="3">紧急不重要</option>
+              <option value="4">不重要不紧急</option>
+            </select>
+          </label>
+          <div class="dialog-actions">
+            <button type="submit" value="cancel" class="ghost">取消</button>
+            <button type="submit" value="save" class="primary">保存</button>
+          </div>
+        </form>
+        <section class="sessions">
+          <h3>计时记录</h3>
+          <p class="muted" id="session-empty">还没有计时段。开始一次专注后，这里会留下每一段。</p>
+          <ol id="session-list"></ol>
+        </section>
+      </div>
     </dialog>
 
     <script id="bootstrap-board" type="application/json">__BOOTSTRAP__</script>

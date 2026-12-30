@@ -438,6 +438,7 @@ async function openEditor(task) {
   els.sessionList.innerHTML = "";
   els.sessionEmpty.hidden = false;
   els.editor.showModal();
+  document.documentElement.classList.add("editor-open");
   try {
     const sessions = await api(`/api/tasks/${task.id}/sessions`);
     els.sessionEmpty.hidden = sessions.length > 0;
@@ -725,45 +726,43 @@ function focusDateCursor() {
   if (cell) cell.focus({ preventScroll: true });
 }
 
-function positionDatePicker() {
+// The stylesheet decides whether the picker hangs below the field or is a bottom sheet.
+function isAnchoredPicker() {
+  return getComputedStyle(datePicker.layer).getPropertyValue("--date-picker-mode").trim() === "popover";
+}
+
+// Vertical placement is pure CSS, so the popup stays below the field at any window height.
+function alignDatePicker() {
+  const { layer, panel } = datePicker;
   if (!datePicker.field) return;
-  const { layer, panel, field } = datePicker;
   panel.style.left = "";
-  panel.style.top = "";
-  // The stylesheet decides whether the picker is an anchored popover or a bottom sheet.
-  if (getComputedStyle(layer).getPropertyValue("--date-picker-mode").trim() !== "popover") return;
+  if (!isAnchoredPicker() || layer.classList.contains("in-dialog")) return;
+  const left = layer.getBoundingClientRect().left;
+  const overflow = left + panel.offsetWidth - (document.documentElement.clientWidth - 12);
+  if (overflow > 0) panel.style.left = `${-Math.min(overflow, Math.max(0, left - 12))}px`;
+}
 
-  const gap = 6;
-  const margin = 12;
-  const rect = field.getBoundingClientRect();
-  const width = panel.offsetWidth;
-  const height = panel.offsetHeight;
-  const viewWidth = document.documentElement.clientWidth;
-  const viewHeight = document.documentElement.clientHeight;
-
-  const left = Math.min(rect.left, viewWidth - width - margin);
-  let top = rect.bottom + gap;
-  if (top + height > viewHeight - margin) {
-    const above = rect.top - gap - height;
-    top = above >= margin ? above : viewHeight - height - margin;
+function revealDatePicker() {
+  if (datePicker.field && isAnchoredPicker()) {
+    datePicker.panel.scrollIntoView({ block: "nearest", inline: "nearest" });
   }
-  panel.style.left = `${Math.max(margin, left)}px`;
-  panel.style.top = `${Math.max(margin, top)}px`;
 }
 
 function openDatePicker(field, viaKeyboard) {
   closeDatePicker(false);
   datePicker.field = field;
   datePicker.cursor = parseDate(getDateValue(field)) || parseDate(localDateString(0));
-  // A modal dialog sits in the top layer, so the picker has to live inside it.
-  const host = field.closest("dialog") || document.body;
-  if (datePicker.layer.parentNode !== host) host.appendChild(datePicker.layer);
+  // The anchor is inside the modal dialog when needed, which keeps the picker in the top layer.
+  const { layer, panel } = datePicker;
+  layer.classList.toggle("in-dialog", Boolean(field.closest("dialog")));
+  field.parentNode.appendChild(layer);
   renderDatePicker();
-  datePicker.layer.hidden = false;
+  layer.hidden = false;
   field.setAttribute("aria-expanded", "true");
-  positionDatePicker();
+  alignDatePicker();
+  revealDatePicker();
   if (viaKeyboard) focusDateCursor();
-  else datePicker.panel.focus({ preventScroll: true });
+  else panel.focus({ preventScroll: true });
 }
 
 function closeDatePicker(restoreFocus) {
@@ -851,10 +850,11 @@ document.addEventListener(
   true
 );
 
-document.addEventListener("focusin", (event) => {
-  if (!datePicker.field) return;
+// Only keyboard focus leaving the picker closes it here. Pointer presses are left to
+// the click handler so the page does not shift between press and release.
+document.addEventListener("keyup", (event) => {
+  if (!datePicker.field || event.key !== "Tab") return;
   if (datePicker.panel.contains(event.target) || datePicker.field.contains(event.target)) return;
-  if (event.target === els.editor) return;
   closeDatePicker(false);
 });
 
@@ -863,9 +863,14 @@ els.editor.addEventListener("cancel", (event) => {
   event.preventDefault();
   closeDatePicker(true);
 });
-els.editor.addEventListener("close", () => closeDatePicker(false));
-window.addEventListener("resize", positionDatePicker);
-window.addEventListener("scroll", positionDatePicker, true);
+els.editor.addEventListener("close", () => {
+  document.documentElement.classList.remove("editor-open");
+  closeDatePicker(false);
+});
+window.addEventListener("resize", () => {
+  alignDatePicker();
+  revealDatePicker();
+});
 
 setDateValue(els.listDate, localDateString(0));
 setDateValue(els.editDate, "");

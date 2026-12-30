@@ -19,7 +19,10 @@
   box-sizing: border-box;
 }
 
+/* 字号随屏幕宽度缩放：375px 宽时 1rem = 16px，并限制上下限 */
 html {
+  font-size: 16px;
+  font-size: clamp(13px, 4.2667vw, 19px);
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
 }
@@ -70,7 +73,7 @@ select {
 h1 {
   margin: 0;
   font-family: var(--serif);
-  font-size: 26px;
+  font-size: 1.625rem;
   font-weight: 600;
   line-height: 1.2;
   white-space: nowrap;
@@ -83,7 +86,7 @@ h1 {
 .today-total {
   margin: 0;
   color: var(--muted);
-  font-size: 13px;
+  font-size: 0.8125rem;
   text-align: right;
   white-space: nowrap;
   overflow: hidden;
@@ -151,7 +154,7 @@ h1 {
   display: flex;
   gap: 8px;
   align-items: center;
-  font-size: 14px;
+  font-size: 0.875rem;
   white-space: nowrap;
   min-height: 32px;
 }
@@ -164,7 +167,7 @@ h1 {
   margin: 0 0 14px;
   padding: 0;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 0.75rem;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   margin-bottom: 12px;
 }
@@ -244,7 +247,7 @@ h1 {
 
 .time-group h2 {
   margin: 0 0 10px;
-  font-size: 15px;
+  font-size: 0.9375rem;
   display: flex;
   justify-content: space-between;
   color: var(--muted);
@@ -279,7 +282,7 @@ h1 {
 
 .quadrant h2 {
   margin: 0;
-  font-size: 16px;
+  font-size: 1rem;
   margin-bottom: 2px;
 }
 
@@ -288,7 +291,7 @@ h1 {
 .empty {
   color: var(--muted);
   margin: 0;
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .add-form {
@@ -353,7 +356,7 @@ h1 {
 
 .task-title strong {
   min-width: 0;
-  font-size: 15px;
+  font-size: 0.9375rem;
   line-height: 1.4;
 }
 
@@ -372,14 +375,14 @@ h1 {
   font-weight: 650;
   white-space: nowrap;
   flex-shrink: 0;
-  font-size: 14px;
+  font-size: 0.875rem;
 }
 
 .task-note,
 .task-meta {
   margin: 6px 0 0;
   color: var(--muted);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .task-actions {
@@ -422,14 +425,14 @@ h1 {
 .stat-card span,
 .panel h2 {
   color: var(--muted);
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 500;
 }
 
 .stat-card strong {
   display: block;
   margin-top: 4px;
-  font-size: 20px;
+  font-size: 1.25rem;
   font-family: var(--serif);
   overflow-wrap: normal;
   word-break: keep-all;
@@ -446,7 +449,7 @@ h1 {
   grid-template-columns: 6.2em minmax(0, 1fr) max-content;
   gap: 10px 8px;
   align-items: center;
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .rank {
@@ -536,7 +539,7 @@ dialog::backdrop {
   display: grid;
   gap: 6px;
   color: var(--muted);
-  font-size: 14px;
+  font-size: 0.875rem;
 }
 
 .dialog-actions {
@@ -554,7 +557,7 @@ dialog::backdrop {
 #session-list {
   margin: 0;
   padding-left: 18px;
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 #session-list li {
@@ -562,7 +565,7 @@ dialog::backdrop {
 }
 
 body {
-  font-size: 15px;
+  font-size: 0.9375rem;
   -webkit-tap-highlight-color: transparent;
 }
 
@@ -594,7 +597,7 @@ body {
 
 .seed-btn {
   padding: 6px 12px;
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .legend li {
@@ -628,7 +631,7 @@ body {
   min-width: 0;
   min-height: 42px;
   padding: 8px 10px;
-  font-size: 16px;
+  font-size: 1rem;
 }
 
 .list-add input {
@@ -648,12 +651,12 @@ body {
   min-width: 0;
   min-height: 36px;
   padding: 6px 2px;
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .chip {
   padding: 7px 0;
-  font-size: 14px;
+  font-size: 0.875rem;
 }
 
 .rank-row + .rank-row span {
@@ -670,7 +673,7 @@ body {
 
 #editor-title {
   margin: 0;
-  font-size: 18px;
+  font-size: 1.125rem;
 }
 
 #editor input,
@@ -708,6 +711,8 @@ body {
 
 .date-field-icon {
   flex-shrink: 0;
+  width: 1rem;
+  height: 1rem;
   color: var(--q2);
 }
 
@@ -728,7 +733,7 @@ body {
   border-radius: 999px;
   background: rgba(31, 111, 98, 0.1);
   color: var(--q2);
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 
 #editor .date-field {
@@ -792,7 +797,7 @@ body {
   background: #fff;
   border-radius: 999px;
   padding: 6px 0;
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .date-head {
@@ -806,17 +811,19 @@ body {
   flex: 1;
   text-align: center;
   font-family: var(--serif);
-  font-size: 17px;
+  font-size: 1.0625rem;
   font-weight: 600;
+  white-space: nowrap;
 }
 
 .date-panel .date-nav {
+  flex-shrink: 0;
   width: 32px;
   height: 32px;
   padding: 0;
   border-radius: 10px;
   color: var(--muted);
-  font-size: 20px;
+  font-size: 1.25rem;
   line-height: 1;
 }
 
@@ -831,15 +838,15 @@ body {
 .date-week {
   margin-bottom: 4px;
   color: var(--muted);
-  font-size: 12px;
-  line-height: 24px;
+  font-size: 0.75rem;
+  line-height: 1.5rem;
 }
 
 .date-panel .date-day {
   position: relative;
   padding: 0;
   border-radius: 10px;
-  font-size: 14px;
+  font-size: 0.875rem;
   font-variant-numeric: tabular-nums;
 }
 
@@ -876,7 +883,7 @@ body {
   padding: 6px 10px;
   border-radius: 8px;
   color: var(--muted);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .date-panel .date-link[data-date-action="clear"] {
@@ -892,23 +899,27 @@ body {
   min-height: 42px;
   padding: 8px 10px;
   gap: 6px;
-  font-size: 15px;
+  font-size: 0.9375rem;
 }
 
 #editor .date-field-tag {
   margin-left: 0;
 }
 
-#list-date {
+#list-date-anchor {
   grid-area: date;
+  min-width: 0;
+}
+
+#list-date {
   width: 100%;
   padding: 8px;
-  font-size: 14px;
+  font-size: 0.875rem;
 }
 
 #list-date .date-field-tag {
   padding: 1px 5px;
-  font-size: 11px;
+  font-size: 0.6875rem;
 }
 
 .date-layer {
@@ -927,8 +938,8 @@ body {
   max-height: 92vh;
   overflow-y: auto;
   touch-action: pan-y;
-  padding: 18px 16px 16px;
-  padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  padding: 1.125rem 4% 1rem;
+  padding-bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
   border-bottom: 0;
   border-radius: 22px 22px 0 0;
   box-shadow: 0 -10px 30px rgba(48, 36, 18, 0.16);
@@ -946,30 +957,32 @@ body {
 }
 
 .date-panel .date-shortcut {
-  min-height: 38px;
-  font-size: 14px;
+  min-height: 2.375rem;
+  font-size: 0.875rem;
+  white-space: nowrap;
 }
 
 .date-title {
-  font-size: 18px;
+  font-size: 1.125rem;
 }
 
 .date-panel .date-nav {
-  width: 40px;
-  height: 40px;
-  font-size: 24px;
+  width: 2.5rem;
+  height: 2.5rem;
+  font-size: 1.5rem;
 }
 
 .date-panel .date-day {
-  height: 44px;
+  height: 2.75rem;
   border-radius: 12px;
-  font-size: 16px;
+  font-size: 1rem;
 }
 
 .date-panel .date-link {
-  min-height: 40px;
-  padding: 8px 12px;
-  font-size: 14px;
+  min-height: 2.5rem;
+  padding: 0.5rem 0.75rem;
+  white-space: nowrap;
+  font-size: 0.875rem;
 }
 
 .date-panel .date-shortcut:active,
@@ -982,6 +995,13 @@ body {
 @media (max-width: 374px) {
   #list-date .date-field-icon {
     display: none;
+  }
+}
+
+/* 横屏时按较短的一边计算，避免字号过大 */
+@media (orientation: landscape) {
+  html {
+    font-size: clamp(13px, 4.2667vmin, 19px);
   }
 }
 
