@@ -40,7 +40,7 @@ cargo test
 
 ## 安装包
 
-Linux 桌面（当前这台 Ubuntu 电脑）：
+Linux 桌面（测试机 Ubuntu 电脑）：
 
 ```bash
 sh packaging/build-linux-deb.sh
@@ -65,11 +65,3 @@ sh packaging/build-android-apk.sh
 git tag v0.1.5
 git push github v0.1.5
 ```
-
-安装包的版本号直接取自标签，不用手动修改打包脚本。更新说明根据上个版本以来的提交自动生成。流程定义在 `.github/workflows/release.yml`。
-
-仓库需要配置两个 Actions Secrets，用来给 APK 签名。请一直使用同一个密钥，否则新版本无法覆盖安装旧版本：
-
-- `ANDROID_KEYSTORE_BASE64`：`dist/quadrant-focus.jks` 的 Base64 内容
-- `ANDROID_KEYSTORE_PASSWORD`：该密钥的密码
-
