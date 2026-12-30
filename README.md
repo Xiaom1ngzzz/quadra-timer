@@ -57,3 +57,19 @@ sudo apt install ./dist/quadrant-focus_0.1.4_amd64.deb
 sh packaging/build-android-apk.sh
 ```
 
+## 自动发布
+
+给 `master` 上已推送的提交打一个 `v主版本.次版本.修订号` 格式的标签并推送，GitHub Actions 会自动测试、打包两个安装包并发布到 Releases：
+
+```bash
+git tag v0.1.5
+git push github v0.1.5
+```
+
+安装包的版本号直接取自标签，不用手动修改打包脚本。更新说明根据上个版本以来的提交自动生成。流程定义在 `.github/workflows/release.yml`。
+
+仓库需要配置两个 Actions Secrets，用来给 APK 签名。请一直使用同一个密钥，否则新版本无法覆盖安装旧版本：
+
+- `ANDROID_KEYSTORE_BASE64`：`dist/quadrant-focus.jks` 的 Base64 内容
+- `ANDROID_KEYSTORE_PASSWORD`：该密钥的密码
+

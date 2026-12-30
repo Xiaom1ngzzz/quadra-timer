@@ -2,7 +2,8 @@
 set -eu
 
 ROOT="$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)"
-VERSION="0.1.4"
+# 发布流程通过 RELEASE_VERSION 传入标签里的版本号。
+VERSION="${RELEASE_VERSION:-0.1.4}"
 ARCH="amd64"
 STAGE="$ROOT/dist/linux-deb"
 OUT="$ROOT/dist/quadrant-focus_${VERSION}_${ARCH}.deb"
@@ -39,7 +40,7 @@ Version: ${VERSION}
 Section: utils
 Priority: optional
 Architecture: ${ARCH}
-Depends: python3, python3-gi, gir1.2-gtk-3.0, gir1.2-webkit2-4.0, curl
+Depends: python3, python3-gi, gir1.2-gtk-3.0, gir1.2-webkit2-4.1 | gir1.2-webkit2-4.0, curl
 Maintainer: mxm
 Description: 象限专注
  四象限待办清单，支持分段计时和统计。

@@ -11,7 +11,9 @@ OUT_DIR="$ROOT/dist/android"
 APK_UNSIGNED="$OUT_DIR/quadrant-focus-unsigned.apk"
 APK_ALIGNED="$OUT_DIR/quadrant-focus-aligned.apk"
 APK_OUT="$ROOT/dist/quadrant-focus-huawei-arm64.apk"
-KEYSTORE="$ROOT/dist/quadrant-focus.jks"
+KEYSTORE="${ANDROID_KEYSTORE:-$ROOT/dist/quadrant-focus.jks}"
+KEYSTORE_PASS="${ANDROID_KEYSTORE_PASSWORD:-quadrant-focus}"
+export KEYSTORE_PASS
 WORK="$OUT_DIR/work"
 
 export PATH="$TOOLCHAIN:$PATH"
@@ -39,10 +41,21 @@ chmod 755 "$WORK/apk/lib/arm64-v8a/libquadrantfocus.so"
 
 "$BUILD_TOOLS/aapt2" compile --dir packaging/android/res -o "$WORK/compiled"
 # aapt2 compile writes one .flat file per resource into the output directory.
+MANIFEST="$WORK/AndroidManifest.xml"
+cp packaging/android/AndroidManifest.xml "$MANIFEST"
+# 发布流程通过 RELEASE_VERSION 传入标签里的版本号，并换算成递增的 versionCode。
+if [ -n "${RELEASE_VERSION:-}" ]; then
+  VERSION_CODE="$(echo "$RELEASE_VERSION" | awk -F. '{ print $1 * 1000000 + $2 * 1000 + $3 }')"
+  sed -i \
+    -e "s/android:versionCode=\"[0-9]*\"/android:versionCode=\"$VERSION_CODE\"/" \
+    -e "s/android:versionName=\"[^\"]*\"/android:versionName=\"$RELEASE_VERSION\"/" \
+    "$MANIFEST"
+fi
+
 "$BUILD_TOOLS/aapt2" link \
   -o "$WORK/resources.apk" \
   -I "$ANDROID_JAR" \
-  --manifest packaging/android/AndroidManifest.xml \
+  --manifest "$MANIFEST" \
   --java "$WORK/gen" \
   --min-sdk-version 24 \
   --target-sdk-version 34 \
@@ -69,6 +82,10 @@ cp "$WORK/resources.apk" "$APK_UNSIGNED"
 "$BUILD_TOOLS/zipalign" -f 4 "$APK_UNSIGNED" "$APK_ALIGNED"
 
 if [ ! -f "$KEYSTORE" ]; then
+  if [ -n "${ANDROID_KEYSTORE:-}" ]; then
+    echo "找不到签名密钥：$KEYSTORE" >&2
+    exit 1
+  fi
   keytool -genkeypair \
     -keystore "$KEYSTORE" \
     -alias quadrant \
@@ -83,8 +100,8 @@ fi
 
 "$BUILD_TOOLS/apksigner" sign \
   --ks "$KEYSTORE" \
-  --ks-pass pass:quadrant-focus \
-  --key-pass pass:quadrant-focus \
+  --ks-pass env:KEYSTORE_PASS \
+  --key-pass env:KEYSTORE_PASS \
   --out "$APK_OUT" \
   "$APK_ALIGNED"
 
