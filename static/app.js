@@ -101,9 +101,29 @@ function formatHuman(totalSeconds) {
   return `${h} 小时 ${m} 分钟`;
 }
 
-function liveSeconds(task) {
+function ownSeconds(task) {
   if (!task.running) return task.total_seconds;
   return task.total_seconds + (Date.now() - state.fetchedAt) / 1000;
+}
+
+function descendantsOf(parentId) {
+  const result = [];
+  const walk = (id) => {
+    childrenOf(id).forEach((child) => {
+      result.push(child);
+      walk(child.id);
+    });
+  };
+  walk(parentId);
+  return result;
+}
+
+function liveSeconds(task) {
+  return [task, ...descendantsOf(task.id)].reduce((sum, item) => sum + ownSeconds(item), 0);
+}
+
+function familyRunning(task) {
+  return task.running || descendantsOf(task.id).some((item) => item.running);
 }
 
 function liveTodaySeconds() {
@@ -210,8 +230,20 @@ async function mutate(path, options) {
   }
 }
 
+function childrenOf(parentId) {
+  return state.board.tasks
+    .filter((task) => task.parent_id === parentId)
+    .sort((a, b) => a.id - b.id);
+}
+
+function openChildCount(parentId) {
+  return descendantsOf(parentId).filter((task) => !task.done).length;
+}
+
 function visibleTasks() {
-  return state.board.tasks.filter((task) => state.showDone || !task.done);
+  return state.board.tasks.filter(
+    (task) => !task.parent_id && (state.showDone || !task.done)
+  );
 }
 
 function timeGroupId(task) {
@@ -227,7 +259,7 @@ function timeGroupId(task) {
 
 function sortTasks(tasks) {
   return [...tasks].sort((a, b) => {
-    if (a.running !== b.running) return a.running ? -1 : 1;
+    if (familyRunning(a) !== familyRunning(b)) return familyRunning(a) ? -1 : 1;
     const dateA = a.scheduled_on || "9999-99-99";
     const dateB = b.scheduled_on || "9999-99-99";
     if (dateA !== dateB) return dateA.localeCompare(dateB);
@@ -257,6 +289,21 @@ function render() {
   if (state.view === "stats") renderStats();
 }
 
+function captureSubtaskDrafts(root) {
+  const drafts = {};
+  root.querySelectorAll("input[data-subtask-draft]").forEach((input) => {
+    drafts[input.dataset.subtaskDraft] = input.value;
+  });
+  return drafts;
+}
+
+function restoreSubtaskDrafts(root, drafts) {
+  Object.entries(drafts).forEach(([parentId, value]) => {
+    const input = root.querySelector(`input[data-subtask-draft="${parentId}"]`);
+    if (input) input.value = value;
+  });
+}
+
 function renderList() {
   const groups = TIME_GROUPS.map((group) => ({
     ...group,
@@ -268,6 +315,7 @@ function renderList() {
     return;
   }
 
+  const drafts = captureSubtaskDrafts(els.todoList);
   els.todoList.innerHTML = groups
     .map(
       (group) => `
@@ -277,6 +325,7 @@ function renderList() {
       </section>`
     )
     .join("");
+  restoreSubtaskDrafts(els.todoList, drafts);
 }
 
 function renderBoard() {
@@ -284,6 +333,7 @@ function renderBoard() {
   els.board.querySelectorAll("input[data-draft]").forEach((input) => {
     drafts[input.dataset.draft] = input.value;
   });
+  const subtaskDrafts = captureSubtaskDrafts(els.board);
 
   els.board.innerHTML = QUADRANTS.map((quadrant) => {
     const tasks = sortTasks(
@@ -313,6 +363,46 @@ function renderBoard() {
     const input = els.board.querySelector(`input[data-draft="${quadrant}"]`);
     if (input) input.value = value;
   });
+  restoreSubtaskDrafts(els.board, subtaskDrafts);
+}
+
+function renderSubtaskNode(task) {
+  const children = childrenOf(task.id);
+  const blocked = openChildCount(task.id) > 0;
+  const timerLabel = task.done ? "已完成" : task.running ? "暂停" : "开始计时";
+  return `
+    <li class="subtask ${task.done ? "is-done" : ""} ${task.running ? "is-running" : ""}" data-id="${task.id}">
+      <div class="subtask-row">
+        <label>
+          <input type="checkbox" data-action="subtask-toggle" ${task.done ? "checked" : ""} ${!task.done && blocked ? "disabled" : ""} />
+          <span>${escapeHtml(task.title)}</span>
+        </label>
+        <span class="timer" data-own-timer="${task.id}">${formatDuration(ownSeconds(task))}</span>
+        <button type="button" class="timer-btn ${task.running ? "is-running" : ""}" data-action="timer" ${task.done ? "disabled" : ""}>${timerLabel}</button>
+        <button type="button" class="ghost" data-action="subtask-delete" aria-label="删除子任务">删除</button>
+      </div>
+      ${children.length ? `<ul>${children.map(renderSubtaskNode).join("")}</ul>` : ""}
+      <form class="subtask-add" data-parent="${task.id}">
+        <input maxlength="80" placeholder="添加子任务" data-subtask-draft="${task.id}" />
+        <button class="ghost" type="submit">添加</button>
+      </form>
+    </li>`;
+}
+
+function renderSubtasks(task) {
+  const children = childrenOf(task.id);
+  const all = descendantsOf(task.id);
+  const doneCount = all.filter((child) => child.done).length;
+  const progress = all.length ? `<p class="subtask-progress">子任务 ${doneCount}/${all.length}</p>` : "";
+  return `
+    <div class="subtasks">
+      ${progress}
+      ${children.length ? `<ul class="task-tree">${children.map(renderSubtaskNode).join("")}</ul>` : ""}
+      <form class="subtask-add" data-parent="${task.id}">
+        <input maxlength="80" placeholder="添加子任务" data-subtask-draft="${task.id}" />
+        <button class="ghost" type="submit">添加</button>
+      </form>
+    </div>`;
 }
 
 function renderTask(task, showDate) {
@@ -324,17 +414,21 @@ function renderTask(task, showDate) {
       ? `<p class="task-meta">${escapeHtml(task.scheduled_on)}</p>`
       : "";
   const timerLabel = task.done ? "已完成" : task.running ? "暂停" : "开始计时";
+  const blocked = openChildCount(task.id) > 0;
   return `
-    <article class="task q${task.quadrant} ${task.running ? "is-running" : ""} ${task.done ? "is-done" : ""}" data-id="${task.id}">
+    <article class="task q${task.quadrant} ${familyRunning(task) ? "is-running" : ""} ${task.done ? "is-done" : ""}" data-id="${task.id}">
       <div class="task-title">
         <strong>${escapeHtml(task.title)}</strong>
-        <span class="timer" data-timer="${task.id}">${formatDuration(liveSeconds(task))}</span>
+        <span class="timer" data-timer="${task.id}" title="自己和全部子任务的合计">${formatDuration(liveSeconds(task))}</span>
       </div>
       ${meta}
       ${note}
+      ${renderSubtasks(task)}
       <div class="task-actions">
         <button type="button" class="timer-btn ${task.running ? "is-running" : ""}" data-action="timer" ${task.done ? "disabled" : ""}>${timerLabel}</button>
-        <button type="button" class="ghost" data-action="toggle">${task.done ? "恢复" : "完成"}</button>
+        <button type="button" class="ghost" data-action="toggle" ${!task.done && blocked ? "disabled" : ""} title="${
+          !task.done && blocked ? "请先完成全部子任务" : ""
+        }">${task.done ? "恢复" : "完成"}</button>
         <button type="button" class="ghost" data-action="edit">详情</button>
         <button type="button" class="ghost" data-action="delete">删除</button>
       </div>
@@ -426,6 +520,9 @@ function tick() {
     document.querySelectorAll(`[data-timer="${task.id}"]`).forEach((node) => {
       node.textContent = formatDuration(liveSeconds(task));
     });
+    document.querySelectorAll(`[data-own-timer="${task.id}"]`).forEach((node) => {
+      node.textContent = formatDuration(ownSeconds(task));
+    });
   });
 }
 
@@ -461,25 +558,62 @@ function formatClock(value) {
 
 async function handleTaskAction(event) {
   const button = event.target.closest("[data-action]");
-  const card = event.target.closest(".task");
-  if (!button || !card || !state.board) return;
+  if (!button || !state.board) return;
+  const subtask = event.target.closest(".subtask");
+  const card = subtask || event.target.closest(".task");
+  if (!card) return;
   const task = state.board.tasks.find((item) => item.id === Number(card.dataset.id));
   if (!task) return;
   if (button.dataset.action === "timer") {
     const path = task.running ? `/api/tasks/${task.id}/timer/stop` : `/api/tasks/${task.id}/timer/start`;
     await mutate(path, { method: "POST", body: "{}" });
-  } else if (button.dataset.action === "toggle") {
+  } else if (button.dataset.action === "subtask-toggle" || button.dataset.action === "toggle") {
+    const nextDone = button.dataset.action === "subtask-toggle" ? button.checked : !task.done;
+    if (nextDone && openChildCount(task.id) > 0) {
+      setBanner("还有未完成的子任务，不能完成这项事项", true);
+      render();
+      return;
+    }
     await mutate(`/api/tasks/${task.id}`, {
       method: "PATCH",
-      body: JSON.stringify({ done: !task.done }),
+      body: JSON.stringify({ done: nextDone }),
     });
+  } else if (button.dataset.action === "subtask-delete") {
+    const extra = childrenOf(task.id).length ? "它下面的子任务也会一起去掉。" : "";
+    if (window.confirm(`删除子任务「${task.title}」？${extra}`)) {
+      await mutate(`/api/tasks/${task.id}`, { method: "DELETE" });
+    }
   } else if (button.dataset.action === "edit") {
     await openEditor(task);
   } else if (button.dataset.action === "delete") {
-    if (window.confirm(`删除「${task.title}」？计时记录也会一起去掉。`)) {
+    const extra = childrenOf(task.id).length ? "子任务也会一起去掉。" : "";
+    if (window.confirm(`删除「${task.title}」？${extra}计时记录也会一起去掉。`)) {
       await mutate(`/api/tasks/${task.id}`, { method: "DELETE" });
     }
   }
+}
+
+async function handleSubtaskSubmit(event) {
+  const form = event.target.closest(".subtask-add");
+  if (!form) return;
+  event.preventDefault();
+  const input = form.querySelector("input");
+  const title = input.value.trim();
+  if (!title) {
+    setBanner("请填写子任务名称", true);
+    return;
+  }
+  const parent = state.board.tasks.find((item) => item.id === Number(form.dataset.parent));
+  if (!parent) return;
+  await mutate("/api/tasks", {
+    method: "POST",
+    body: JSON.stringify({
+      title,
+      quadrant: parent.quadrant,
+      scheduled_on: parent.scheduled_on || "",
+      parent_id: parent.id,
+    }),
+  });
 }
 
 document.querySelectorAll(".tab").forEach((tab) => {
@@ -572,6 +706,10 @@ els.board.addEventListener("submit", async (event) => {
 
 els.todoList.addEventListener("click", handleTaskAction);
 els.board.addEventListener("click", handleTaskAction);
+els.todoList.addEventListener("change", handleTaskAction);
+els.board.addEventListener("change", handleTaskAction);
+els.todoList.addEventListener("submit", handleSubtaskSubmit);
+els.board.addEventListener("submit", handleSubtaskSubmit);
 
 els.editorForm.addEventListener("submit", async (event) => {
   const submitter = event.submitter;

@@ -78,8 +78,10 @@ fn init(conn: &Connection) -> rusqlite::Result<()> {
     )?;
     ensure_scheduled_on(conn)?;
     ensure_owner_id(conn)?;
+    ensure_parent_id(conn)?;
     conn.execute_batch(
         "CREATE INDEX IF NOT EXISTS idx_tasks_owner ON tasks(owner_id);
+         CREATE INDEX IF NOT EXISTS idx_tasks_parent ON tasks(parent_id);
          PRAGMA wal_checkpoint(TRUNCATE);",
     )?;
     Ok(())
@@ -95,6 +97,21 @@ fn ensure_scheduled_on(conn: &Connection) -> rusqlite::Result<()> {
         conn.execute("ALTER TABLE tasks ADD COLUMN scheduled_on TEXT", [])?;
         conn.execute(
             "UPDATE tasks SET scheduled_on = substr(created_at, 1, 10) WHERE scheduled_on IS NULL",
+            [],
+        )?;
+    }
+    Ok(())
+}
+
+fn ensure_parent_id(conn: &Connection) -> rusqlite::Result<()> {
+    let mut stmt = conn.prepare("PRAGMA table_info(tasks)")?;
+    let columns = stmt.query_map([], |row| row.get::<_, String>(1))?;
+    let has_column = columns
+        .filter_map(Result::ok)
+        .any(|name| name == "parent_id");
+    if !has_column {
+        conn.execute(
+            "ALTER TABLE tasks ADD COLUMN parent_id INTEGER REFERENCES tasks(id) ON DELETE CASCADE",
             [],
         )?;
     }
@@ -129,6 +146,24 @@ struct TaskRow {
     created_at: String,
     completed_at: Option<String>,
     scheduled_on: Option<String>,
+    parent_id: Option<i64>,
+}
+
+const TASK_COLUMNS: &str =
+    "id, title, note, quadrant, done, created_at, completed_at, scheduled_on, parent_id";
+
+fn task_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<TaskRow> {
+    Ok(TaskRow {
+        id: row.get(0)?,
+        title: row.get(1)?,
+        note: row.get(2)?,
+        quadrant: row.get(3)?,
+        done: row.get::<_, i64>(4)? != 0,
+        created_at: row.get(5)?,
+        completed_at: row.get(6)?,
+        scheduled_on: row.get(7)?,
+        parent_id: row.get(8)?,
+    })
 }
 
 struct SessionRow {
@@ -139,24 +174,13 @@ struct SessionRow {
 }
 
 fn load_tasks(conn: &Connection, owner: &str) -> AppResult<Vec<TaskRow>> {
-    let mut stmt = conn.prepare(
-        "SELECT id, title, note, quadrant, done, created_at, completed_at, scheduled_on
-         FROM tasks
-         WHERE owner_id = ?1
-         ORDER BY done ASC, id DESC",
-    )?;
-    let rows = stmt.query_map(params![owner], |row| {
-        Ok(TaskRow {
-            id: row.get(0)?,
-            title: row.get(1)?,
-            note: row.get(2)?,
-            quadrant: row.get(3)?,
-            done: row.get::<_, i64>(4)? != 0,
-            created_at: row.get(5)?,
-            completed_at: row.get(6)?,
-            scheduled_on: row.get(7)?,
-        })
-    })?;
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {TASK_COLUMNS}
+             FROM tasks
+             WHERE owner_id = ?1
+             ORDER BY done ASC, id DESC"
+    ))?;
+    let rows = stmt.query_map(params![owner], task_row)?;
     Ok(rows.collect::<Result<Vec<_>, _>>()?)
 }
 
@@ -181,20 +205,9 @@ fn load_sessions(conn: &Connection, owner: &str) -> AppResult<Vec<SessionRow>> {
 
 fn require_task(conn: &Connection, id: i64, owner: &str) -> AppResult<TaskRow> {
     conn.query_row(
-        "SELECT id, title, note, quadrant, done, created_at, completed_at, scheduled_on FROM tasks WHERE id = ?1 AND owner_id = ?2",
+        &format!("SELECT {TASK_COLUMNS} FROM tasks WHERE id = ?1 AND owner_id = ?2"),
         params![id, owner],
-        |row| {
-            Ok(TaskRow {
-                id: row.get(0)?,
-                title: row.get(1)?,
-                note: row.get(2)?,
-                quadrant: row.get(3)?,
-                done: row.get::<_, i64>(4)? != 0,
-                created_at: row.get(5)?,
-                completed_at: row.get(6)?,
-                scheduled_on: row.get(7)?,
-            })
-        },
+        task_row,
     )
     .optional()?
     .ok_or(AppError::NotFound)
@@ -276,7 +289,77 @@ fn task_view(task: TaskRow, sessions: &[&ParsedSession], now: DateTime<Utc>) -> 
         running,
         running_since,
         session_count: sessions.len() as i64,
+        parent_id: task.parent_id,
     }
+}
+
+fn descendant_of(task: &TaskRow, root_id: i64, tasks: &[TaskRow]) -> bool {
+    let mut parent_id = task.parent_id;
+    while let Some(id) = parent_id {
+        if id == root_id {
+            return true;
+        }
+        parent_id = tasks
+            .iter()
+            .find(|item| item.id == id)
+            .and_then(|item| item.parent_id);
+    }
+    false
+}
+
+fn open_descendant_count(conn: &Connection, root_id: i64) -> AppResult<i64> {
+    Ok(conn.query_row(
+        "WITH RECURSIVE tree(id) AS (
+             SELECT id FROM tasks WHERE parent_id = ?1
+             UNION ALL
+             SELECT tasks.id FROM tasks JOIN tree ON tasks.parent_id = tree.id
+         )
+         SELECT COUNT(*) FROM tasks
+         WHERE done = 0 AND id IN (SELECT id FROM tree)",
+        params![root_id],
+        |row| row.get(0),
+    )?)
+}
+
+fn reopen_ancestors(
+    conn: &Connection,
+    mut id: Option<i64>,
+    owner: &str,
+    now: &str,
+) -> AppResult<()> {
+    while let Some(current) = id {
+        let task = require_task(conn, current, owner)?;
+        if task.done {
+            conn.execute(
+                "UPDATE tasks SET done = 0, completed_at = NULL, updated_at = ?1
+                 WHERE id = ?2 AND owner_id = ?3",
+                params![now, current, owner],
+            )?;
+        }
+        id = task.parent_id;
+    }
+    Ok(())
+}
+
+fn cascade_group(
+    conn: &Connection,
+    root_id: i64,
+    owner: &str,
+    quadrant: i64,
+    scheduled_on: &Option<String>,
+    now: &str,
+) -> AppResult<()> {
+    conn.execute(
+        "WITH RECURSIVE tree(id) AS (
+             SELECT id FROM tasks WHERE parent_id = ?1
+             UNION ALL
+             SELECT tasks.id FROM tasks JOIN tree ON tasks.parent_id = tree.id
+         )
+         UPDATE tasks SET quadrant = ?2, scheduled_on = ?3, updated_at = ?4
+         WHERE owner_id = ?5 AND id IN (SELECT id FROM tree)",
+        params![root_id, quadrant, scheduled_on, now, owner],
+    )?;
+    Ok(())
 }
 
 pub fn board(state: &AppState, owner: &str, tz_offset: i32) -> AppResult<BoardView> {
@@ -317,8 +400,8 @@ pub fn create_task(
 ) -> AppResult<BoardView> {
     let title = validate_title(&input.title).map_err(AppError::BadRequest)?;
     let note = validate_note(input.note.as_deref().unwrap_or("")).map_err(AppError::BadRequest)?;
-    let quadrant = validate_quadrant(input.quadrant).map_err(AppError::BadRequest)?;
-    let scheduled_on = match input.scheduled_on.as_deref() {
+    let mut quadrant = validate_quadrant(input.quadrant).map_err(AppError::BadRequest)?;
+    let mut scheduled_on = match input.scheduled_on.as_deref() {
         None => Some(
             local_date(now_utc(), clamp_offset(tz_offset))
                 .format("%Y-%m-%d")
@@ -328,11 +411,18 @@ pub fn create_task(
         Some(value) => Some(validate_scheduled_on(value).map_err(AppError::BadRequest)?),
     };
     let conn = state.lock()?;
+    if let Some(parent_id) = input.parent_id {
+        let parent = require_task(&conn, parent_id, owner)?;
+        // Subtasks stay with their parent in the same quadrant and date group.
+        quadrant = parent.quadrant;
+        scheduled_on = parent.scheduled_on.clone();
+        reopen_ancestors(&conn, Some(parent.id), owner, &to_rfc3339(now_utc()))?;
+    }
     let now = to_rfc3339(now_utc());
     conn.execute(
-        "INSERT INTO tasks (title, note, quadrant, done, created_at, updated_at, scheduled_on, owner_id)
-         VALUES (?1, ?2, ?3, 0, ?4, ?4, ?5, ?6)",
-        params![title, note, quadrant, now, scheduled_on, owner],
+        "INSERT INTO tasks (title, note, quadrant, done, created_at, updated_at, scheduled_on, owner_id, parent_id)
+         VALUES (?1, ?2, ?3, 0, ?4, ?4, ?5, ?6, ?7)",
+        params![title, note, quadrant, now, scheduled_on, owner, input.parent_id],
     )?;
     drop(conn);
     board(state, owner, tz_offset)
@@ -355,17 +445,28 @@ pub fn update_task(
         Some(value) => validate_note(&value).map_err(AppError::BadRequest)?,
         None => current.note,
     };
-    let quadrant = match input.quadrant {
+    let mut quadrant = match input.quadrant {
         Some(value) => validate_quadrant(value).map_err(AppError::BadRequest)?,
         None => current.quadrant,
     };
     let done = input.done.unwrap_or(current.done);
-    let scheduled_on = match input.scheduled_on {
+    let mut scheduled_on = match input.scheduled_on {
         None => current.scheduled_on,
         Some(None) => None,
         Some(Some(value)) if value.trim().is_empty() => None,
         Some(Some(value)) => Some(validate_scheduled_on(&value).map_err(AppError::BadRequest)?),
     };
+    if current.parent_id.is_some() {
+        // Keep a subtask aligned with its parent.
+        let parent = require_task(&conn, current.parent_id.unwrap(), owner)?;
+        quadrant = parent.quadrant;
+        scheduled_on = parent.scheduled_on.clone();
+    }
+    if done && !current.done && open_descendant_count(&conn, id)? > 0 {
+        return Err(AppError::BadRequest(
+            "还有未完成的子任务，不能完成这项事项".into(),
+        ));
+    }
     let now = now_utc();
     let now_text = to_rfc3339(now);
     let completed_at = if done {
@@ -390,11 +491,15 @@ pub fn update_task(
             done as i64,
             completed_at,
             now_text,
-            scheduled_on,
+            scheduled_on.clone(),
             id,
             owner
         ],
     )?;
+    cascade_group(&conn, id, owner, quadrant, &scheduled_on, &now_text)?;
+    if !done {
+        reopen_ancestors(&conn, current.parent_id, owner, &now_text)?;
+    }
     drop(conn);
     board(state, owner, tz_offset)
 }
@@ -524,9 +629,13 @@ pub fn stats(state: &AppState, owner: &str, range: &str, tz_offset: i32) -> AppR
     let mut total_seconds = 0;
     let mut session_count = 0;
     let mut completed_count = 0;
-    let open_count = tasks.iter().filter(|task| !task.done).count() as i64;
+    let parents: Vec<&TaskRow> = tasks
+        .iter()
+        .filter(|task| task.parent_id.is_none())
+        .collect();
+    let open_count = parents.iter().filter(|task| !task.done).count() as i64;
 
-    for task in &tasks {
+    for task in &parents {
         let quadrant = &mut by_quadrant[(task.quadrant - 1) as usize];
         quadrant.task_count += 1;
         if task.done {
@@ -544,17 +653,24 @@ pub fn stats(state: &AppState, owner: &str, range: &str, tz_offset: i32) -> AppR
 
         let mut task_seconds = 0;
         let mut task_sessions = 0;
-        if let Some(task_session_rows) = grouped.get(&task.id) {
-            for session in task_session_rows {
-                let seconds = overlap_seconds(session.start, session.end, window_start, now);
-                let end_point = session.end.unwrap_or(now).min(now);
-                let overlaps = end_point >= session.start
-                    && session.start <= now
-                    && window_start.map(|bound| end_point >= bound).unwrap_or(true);
-                if overlaps {
-                    task_sessions += 1;
+        let family: Vec<i64> = tasks
+            .iter()
+            .filter(|item| item.id == task.id || descendant_of(item, task.id, &tasks))
+            .map(|item| item.id)
+            .collect();
+        for family_id in family {
+            if let Some(task_session_rows) = grouped.get(&family_id) {
+                for session in task_session_rows {
+                    let seconds = overlap_seconds(session.start, session.end, window_start, now);
+                    let end_point = session.end.unwrap_or(now).min(now);
+                    let overlaps = end_point >= session.start
+                        && session.start <= now
+                        && window_start.map(|bound| end_point >= bound).unwrap_or(true);
+                    if overlaps {
+                        task_sessions += 1;
+                    }
+                    task_seconds += seconds;
                 }
-                task_seconds += seconds;
             }
         }
         total_seconds += task_seconds;
@@ -612,7 +728,7 @@ pub fn stats(state: &AppState, owner: &str, range: &str, tz_offset: i32) -> AppR
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::models::CreateTask;
+    use crate::models::{CreateTask, UpdateTask};
 
     fn state() -> AppState {
         AppState::new(open(":memory:").unwrap())
@@ -629,6 +745,7 @@ mod tests {
                 note: None,
                 quadrant: 2,
                 scheduled_on: None,
+                parent_id: None,
             },
             480,
         )
@@ -660,6 +777,7 @@ mod tests {
                 note: None,
                 quadrant: 1,
                 scheduled_on: None,
+                parent_id: None,
             },
             480,
         )
@@ -672,6 +790,7 @@ mod tests {
                 note: None,
                 quadrant: 3,
                 scheduled_on: None,
+                parent_id: None,
             },
             480,
         )
@@ -698,6 +817,7 @@ mod tests {
                 note: None,
                 quadrant: 1,
                 scheduled_on: None,
+                parent_id: None,
             },
             480,
         )
@@ -707,5 +827,160 @@ mod tests {
         assert!(delete_task(&state, "owner-b", id, 480).is_err());
         assert!(start_timer(&state, "owner-b", id, 480).is_err());
         assert_eq!(board(&state, "owner-a", 480).unwrap().tasks.len(), 1);
+    }
+
+    #[test]
+    fn parent_waits_for_every_subtask() {
+        let state = state();
+        create_task(
+            &state,
+            "owner-a",
+            CreateTask {
+                title: "准备出差".into(),
+                note: None,
+                quadrant: 2,
+                scheduled_on: Some("2026-12-30".into()),
+                parent_id: None,
+            },
+            480,
+        )
+        .unwrap();
+        let parent_id = board(&state, "owner-a", 480).unwrap().tasks[0].id;
+        create_task(
+            &state,
+            "owner-a",
+            CreateTask {
+                title: "订车票".into(),
+                note: None,
+                quadrant: 1,
+                scheduled_on: None,
+                parent_id: Some(parent_id),
+            },
+            480,
+        )
+        .unwrap();
+        let child = board(&state, "owner-a", 480)
+            .unwrap()
+            .tasks
+            .into_iter()
+            .find(|task| task.parent_id == Some(parent_id))
+            .unwrap();
+        assert_eq!(child.quadrant, 2);
+        assert_eq!(child.scheduled_on.as_deref(), Some("2026-12-30"));
+
+        let blocked = update_task(
+            &state,
+            "owner-a",
+            parent_id,
+            UpdateTask {
+                title: None,
+                note: None,
+                quadrant: None,
+                done: Some(true),
+                scheduled_on: None,
+            },
+            480,
+        );
+        assert!(blocked.is_err());
+
+        update_task(
+            &state,
+            "owner-a",
+            child.id,
+            UpdateTask {
+                title: None,
+                note: None,
+                quadrant: None,
+                done: Some(true),
+                scheduled_on: None,
+            },
+            480,
+        )
+        .unwrap();
+        let parent = update_task(
+            &state,
+            "owner-a",
+            parent_id,
+            UpdateTask {
+                title: None,
+                note: None,
+                quadrant: None,
+                done: Some(true),
+                scheduled_on: None,
+            },
+            480,
+        )
+        .unwrap()
+        .tasks
+        .into_iter()
+        .find(|task| task.id == parent_id)
+        .unwrap();
+        assert!(parent.done);
+
+        let reopened = update_task(
+            &state,
+            "owner-a",
+            child.id,
+            UpdateTask {
+                title: None,
+                note: None,
+                quadrant: None,
+                done: Some(false),
+                scheduled_on: None,
+            },
+            480,
+        )
+        .unwrap()
+        .tasks
+        .into_iter()
+        .find(|task| task.id == parent_id)
+        .unwrap();
+        assert!(!reopened.done);
+    }
+
+    #[test]
+    fn parent_total_includes_subtask_time() {
+        let state = state();
+        create_task(
+            &state,
+            "owner-a",
+            CreateTask {
+                title: "写方案".into(),
+                note: None,
+                quadrant: 2,
+                scheduled_on: None,
+                parent_id: None,
+            },
+            480,
+        )
+        .unwrap();
+        let parent_id = board(&state, "owner-a", 480).unwrap().tasks[0].id;
+        create_task(
+            &state,
+            "owner-a",
+            CreateTask {
+                title: "列提纲".into(),
+                note: None,
+                quadrant: 2,
+                scheduled_on: None,
+                parent_id: Some(parent_id),
+            },
+            480,
+        )
+        .unwrap();
+        let child_id = board(&state, "owner-a", 480)
+            .unwrap()
+            .tasks
+            .into_iter()
+            .find(|task| task.parent_id == Some(parent_id))
+            .unwrap()
+            .id;
+        start_timer(&state, "owner-a", child_id, 480).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        stop_timer(&state, "owner-a", child_id, 480).unwrap();
+        let stats = stats(&state, "owner-a", "all", 480).unwrap();
+        assert!(stats.total_seconds >= 1);
+        assert_eq!(stats.top_tasks[0].id, parent_id);
+        assert!(stats.top_tasks[0].seconds >= 1);
     }
 }

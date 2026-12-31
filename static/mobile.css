@@ -393,6 +393,101 @@ h1 {
   gap: 6px;
 }
 
+.subtasks {
+  margin-top: 10px;
+}
+
+.task-tree,
+.subtask ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.subtask {
+  position: relative;
+  padding: 4px 0 4px 16px;
+}
+
+.subtask::before {
+  content: "";
+  position: absolute;
+  left: 5px;
+  top: 0;
+  bottom: 0;
+  border-left: 1px solid var(--line);
+}
+
+.subtask::after {
+  content: "";
+  position: absolute;
+  left: 5px;
+  top: 18px;
+  width: 9px;
+  border-top: 1px solid var(--line);
+}
+
+.subtask:last-child::before {
+  bottom: auto;
+  height: 18px;
+}
+
+.subtask-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px;
+  align-items: center;
+}
+
+.subtask label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.subtask span {
+  overflow-wrap: anywhere;
+}
+
+.subtask .timer {
+  grid-column: 2;
+  font-size: 0.8125rem;
+}
+
+.subtask .timer-btn,
+.subtask .ghost {
+  min-height: 36px;
+  font-size: 0.8125rem;
+}
+
+.subtask.is-done > .subtask-row label span {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.subtask-add {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.subtask-add input {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid var(--line);
+  background: #fff;
+  border-radius: 12px;
+  padding: 8px 10px;
+}
+
+.task-actions button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .range-tabs {
   flex-wrap: wrap;
   margin-bottom: 12px;
@@ -652,6 +747,33 @@ body {
   min-height: 36px;
   padding: 6px 2px;
   font-size: 0.8125rem;
+}
+
+.subtask-progress {
+  font-size: 0.8125rem;
+}
+
+.subtask label {
+  min-height: 36px;
+  align-items: center;
+}
+
+.subtask input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--ink);
+}
+
+.subtask .ghost,
+.subtask-add button {
+  min-height: 36px;
+  font-size: 0.8125rem;
+}
+
+.subtask-add input {
+  min-height: 40px;
+  font-size: 1rem;
 }
 
 .chip {

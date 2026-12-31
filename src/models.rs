@@ -14,6 +14,7 @@ pub struct TaskView {
     pub running: bool,
     pub running_since: Option<String>,
     pub session_count: i64,
+    pub parent_id: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -40,6 +41,7 @@ pub struct CreateTask {
     pub note: Option<String>,
     pub quadrant: i64,
     pub scheduled_on: Option<String>,
+    pub parent_id: Option<i64>,
 }
 
 #[derive(Debug, Deserialize)]

@@ -123,6 +123,103 @@ async fn homepage_embeds_only_the_selected_stylesheet() {
 }
 
 #[tokio::test]
+async fn parent_cannot_finish_until_subtasks_are_done() {
+    let app = test_app();
+    let created = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/tasks?tz_offset=480")
+                .header("content-type", "application/json")
+                .header("sec-fetch-site", "same-origin")
+                .body(Body::from(
+                    json!({ "title": "准备出差", "quadrant": 2 }).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let parent_id = json_body(created).await["tasks"][0]["id"].as_i64().unwrap();
+    let child = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/tasks?tz_offset=480")
+                .header("content-type", "application/json")
+                .header("sec-fetch-site", "same-origin")
+                .body(Body::from(
+                    json!({ "title": "订车票", "quadrant": 1, "parent_id": parent_id }).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let board = json_body(child).await;
+    let child_id = board["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|task| task["parent_id"] == parent_id)
+        .unwrap()["id"]
+        .as_i64()
+        .unwrap();
+
+    let blocked = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("PATCH")
+                .uri(format!("/api/tasks/{parent_id}?tz_offset=480"))
+                .header("content-type", "application/json")
+                .header("sec-fetch-site", "same-origin")
+                .body(Body::from(json!({ "done": true }).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(blocked.status(), StatusCode::BAD_REQUEST);
+
+    let finished_child = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("PATCH")
+                .uri(format!("/api/tasks/{child_id}?tz_offset=480"))
+                .header("content-type", "application/json")
+                .header("sec-fetch-site", "same-origin")
+                .body(Body::from(json!({ "done": true }).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(finished_child.status(), StatusCode::OK);
+
+    let finished_parent = app
+        .oneshot(
+            Request::builder()
+                .method("PATCH")
+                .uri(format!("/api/tasks/{parent_id}?tz_offset=480"))
+                .header("content-type", "application/json")
+                .header("sec-fetch-site", "same-origin")
+                .body(Body::from(json!({ "done": true }).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(finished_parent.status(), StatusCode::OK);
+    let board = json_body(finished_parent).await;
+    let parent = board["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|task| task["id"] == parent_id)
+        .unwrap();
+    assert_eq!(parent["done"], true);
+}
+
+#[tokio::test]
 async fn rejects_cross_site_writes() {
     let app = test_app();
     let response = app
