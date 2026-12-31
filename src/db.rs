@@ -413,6 +413,9 @@ pub fn create_task(
     let conn = state.lock()?;
     if let Some(parent_id) = input.parent_id {
         let parent = require_task(&conn, parent_id, owner)?;
+        if parent.parent_id.is_some() {
+            return Err(AppError::BadRequest("子任务只能添加一层".into()));
+        }
         // Subtasks stay with their parent in the same quadrant and date group.
         quadrant = parent.quadrant;
         scheduled_on = parent.scheduled_on.clone();
@@ -865,6 +868,19 @@ mod tests {
             .into_iter()
             .find(|task| task.parent_id == Some(parent_id))
             .unwrap();
+        let nested = create_task(
+            &state,
+            "owner-a",
+            CreateTask {
+                title: "核对护照".into(),
+                note: None,
+                quadrant: 1,
+                scheduled_on: None,
+                parent_id: Some(child.id),
+            },
+            480,
+        );
+        assert!(nested.is_err());
         assert_eq!(child.quadrant, 2);
         assert_eq!(child.scheduled_on.as_deref(), Some("2026-12-30"));
 

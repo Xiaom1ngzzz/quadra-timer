@@ -26,7 +26,7 @@ const state = {
   range: "today",
   board: null,
   stats: null,
-  showDone: false,
+  showDone: true,
   listQuadrant: 1,
   fetchedAt: 0,
   editingId: null,
@@ -216,15 +216,17 @@ async function loadStats() {
 }
 
 async function mutate(path, options) {
-  if (state.busy) return;
+  if (state.busy) return false;
   state.busy = true;
   try {
     const board = await api(path, options);
     setBanner("");
     applyBoard(board);
     if (state.view === "stats") await loadStats();
+    return true;
   } catch (error) {
     setBanner(error.message || "操作失败", true);
+    return false;
   } finally {
     state.busy = false;
   }
@@ -382,10 +384,6 @@ function renderSubtaskNode(task) {
         <button type="button" class="ghost" data-action="subtask-delete" aria-label="删除子任务">删除</button>
       </div>
       ${children.length ? `<ul>${children.map(renderSubtaskNode).join("")}</ul>` : ""}
-      <form class="subtask-add" data-parent="${task.id}">
-        <input maxlength="80" placeholder="添加子任务" data-subtask-draft="${task.id}" />
-        <button class="ghost" type="submit">添加</button>
-      </form>
     </li>`;
 }
 
@@ -605,7 +603,11 @@ async function handleSubtaskSubmit(event) {
   }
   const parent = state.board.tasks.find((item) => item.id === Number(form.dataset.parent));
   if (!parent) return;
-  await mutate("/api/tasks", {
+  if (parent.parent_id) {
+    setBanner("子任务只能添加一层", true);
+    return;
+  }
+  const saved = await mutate("/api/tasks", {
     method: "POST",
     body: JSON.stringify({
       title,
@@ -613,6 +615,10 @@ async function handleSubtaskSubmit(event) {
       scheduled_on: parent.scheduled_on || "",
       parent_id: parent.id,
     }),
+  });
+  if (!saved) return;
+  document.querySelectorAll(`input[data-subtask-draft="${parent.id}"]`).forEach((field) => {
+    field.value = "";
   });
 }
 

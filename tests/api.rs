@@ -166,6 +166,23 @@ async fn parent_cannot_finish_until_subtasks_are_done() {
         .as_i64()
         .unwrap();
 
+    let nested = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/tasks?tz_offset=480")
+                .header("content-type", "application/json")
+                .header("sec-fetch-site", "same-origin")
+                .body(Body::from(
+                    json!({ "title": "核对护照", "quadrant": 1, "parent_id": child_id }).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(nested.status(), StatusCode::BAD_REQUEST);
+
     let blocked = app
         .clone()
         .oneshot(
